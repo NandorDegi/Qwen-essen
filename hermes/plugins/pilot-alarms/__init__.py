@@ -508,9 +508,9 @@ PLANT_COMMAND = _schema(
     ["target", "command", "reason"])
 PLANT_SAY = _schema(
     "plant_say",
-    "Show a short message to the people at the digital twin (the sim's operator panel), for example a status "
-    "while you work or a warning. Your replies to their questions and your alarm reports reach the sim on their "
-    "own; use this only for an extra message. Plain text, at most 1,500 characters.",
+    "Show an extra short message to the people at the digital twin (the sim's operator panel), for example a "
+    "warning that is not an answer. Do NOT use it to answer a question from the sim or to send an alarm report: "
+    "your reply reaches the sim on its own, and this would show it twice. Plain text, at most 1,500 characters.",
     {"text": {"type": "string"}, "asset": {"type": "string", "description": "Optional: the station it is about."}},
     ["text"])
 

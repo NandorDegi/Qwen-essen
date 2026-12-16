@@ -86,8 +86,9 @@ class Guard:
         """{ok, error, mode, topic, payload, metric, value, node, device}. Nothing is counted until
         note() is called."""
         now = time.time() if now is None else now
-        out: Dict[str, Any] = {"ok": False, "error": None, "mode": self.mode, "command": command, "target": target}
         command = (command or "").strip().lower()
+        out: Dict[str, Any] = {"ok": False, "error": None, "mode": self.mode, "command": command, "target": target,
+                               "reason": (reason or "").strip()[:500], "value": value}
         if self.mode == "off":
             out["error"] = "plant commands are off on this site (HERMES_PLANT_COMMANDS=off): tell a person what to do"
             return out
