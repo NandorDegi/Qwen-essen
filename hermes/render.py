@@ -8,7 +8,9 @@ Values come from the environment (phase 58 exports them from config.env). Writes
   .no-bundled-skills                Hermes seeds only its essential skill
   plugins/pilot-policy/             the tool policy (policy.json written here) - fails closed
   plugins/pilot-web/                web_search and web_extract on SearXNG (HERMES_WEB=1 and phase 45)
-  plugins/pilot-alarms/             plant alarms on an MQTT broker start operator turns (HERMES_ALARMS_HOST)
+  plugins/pilot-alarms/             the plant link (HERMES_ALARMS_HOST): alarms start operator turns; the sim chat
+                                    (HERMES_SIM_PREFIX); tools plant_state, plant_command (HERMES_PLANT_COMMANDS
+                                    off|propose|auto), plant_say; ranges.json = HERMES_PLANT_RANGES
   scripts/pilot-health.py, pilot-report.py, pilot-ops.json   the scheduled checks and their settings
 Keys never go here: the model key and the API key are in HERMES_HOME/.env, which phase 58 writes.
 
@@ -91,6 +93,18 @@ def main(kit: Path, home: Path):
     spb = env("HERMES_ALARMS_SPARKPLUG", "")
     toolsets = ["file"] + (["terminal", "todo"] if sandbox else []) + (["web"] if web else []) \
         + ["skills", "clarify", "session_search"]
+    # The plant link (pilot-alarms): its tools are the plugin toolset pilot-plant.
+    plant_mode = env("HERMES_PLANT_COMMANDS", "propose")
+    if plant_mode not in ("off", "propose", "auto"):
+        sys.exit(f"hermes/render.py: HERMES_PLANT_COMMANDS is {plant_mode!r}, not off, propose or auto")
+    plant_allow = [c.strip() for c in env("HERMES_PLANT_ALLOW", "reset,hold,release,enable,disable,rebirth").split(",") if c.strip()]
+    known_cmds = {"reset", "hold", "release", "enable", "disable", "trigger", "new_material", "mode", "rebirth"}
+    if set(plant_allow) - known_cmds:
+        sys.exit(f"hermes/render.py: HERMES_PLANT_ALLOW names unknown commands {sorted(set(plant_allow) - known_cmds)}")
+    sim_prefix = env("HERMES_SIM_PREFIX", "").strip().rstrip("/")
+    ranges_src = env("HERMES_PLANT_RANGES", "")
+    ops_mcp = env("HERMES_OPS_MCP_URL", "").strip()
+    turn_toolsets = toolsets + (["pilot-plant"] if alarms_on else [])
     plugins = ["pilot-policy"] + (["pilot-web"] if web else []) + (["pilot-alarms"] if alarms_on else [])
     aux = {t: {"provider": "custom", "base_url": base_url, "api_key": api_key, "model": model}
            for t in ["vision", "compression", "approval", "review", "mcp", "title_generation", "triage_specifier",
@@ -104,8 +118,11 @@ def main(kit: Path, home: Path):
         "agent": {"reasoning_effort": env("HERMES_EFFORT")},
         "toolsets": toolsets,
         # The API server ignores `toolsets`; without this a chat turn would get Hermes' full default set.
-        "platform_toolsets": {"api_server": toolsets},
-        "mcp_servers": {},
+        # The alarms platform likewise (its default would be the composite hermes-alarms).
+        "platform_toolsets": {"api_server": turn_toolsets, **({"alarms": turn_toolsets} if alarms_on else {})},
+        # essen-ops (the Essen business systems: ERP, MES, QMS, CMMS, EMS, WMS) over streamable HTTP, if set.
+        "mcp_servers": ({"essen-ops": {"url": ops_mcp, "timeout": 120, "connect_timeout": 15,
+                                       "sampling": {"enabled": False}}} if ops_mcp else {}),
         "tools": {"tool_search": {"enabled": "off"}, "connectors": {"enabled": False}},
         # Sandboxed: Hermes' own command prompts are off, because nobody answers them on an alarm and the
         # commands run in the container (Hermes keeps the prompts on for any Docker sandbox with host mounts,
@@ -167,7 +184,14 @@ def main(kit: Path, home: Path):
             "state_file": f"{home}/alarms-state.json", "cooldown_s": int(env("HERMES_ALARMS_COOLDOWN_S", "1800")),
             "max_per_hour": int(env("HERMES_ALARMS_MAX_PER_HOUR", "6")),
             "ntfy_url": env("HERMES_NTFY_URL", ""), "ntfy_topic": env("HERMES_NTFY_TOPIC", ""),
-            "reply_dir": f"{env('PILOT_LOGS')}/operator/alarms", "allowed_users": ["plant"]},
+            "reply_dir": f"{env('PILOT_LOGS')}/operator/alarms", "allowed_users": ["plant"],
+            # The sim chat (essen-demo docs/OPS-LAYER.md section 4): <prefix>/ask in; say, state, actions out.
+            "sim_prefix": sim_prefix, "max_asks_per_min": int(env("HERMES_SIM_MAX_ASKS_PER_MIN", "6")),
+            "ranges_file": str(home / "plugins" / "pilot-alarms" / "ranges.json") if ranges_src else "",
+            # Plant commands (section 6): off, propose (recorded for a person, not sent) or auto (sent).
+            "plant": {"mode": plant_mode, "allow": plant_allow, "interval_s": int(env("HERMES_PLANT_INTERVAL_S", "20")),
+                      "max_per_hour": int(env("HERMES_PLANT_MAX_PER_HOUR", "20")),
+                      "actions_file": f"{env('PILOT_LOGS')}/operator/plant-actions.jsonl"}},
             # A home channel, so Hermes does not open each alarm chat with its "No home channel" notice.
             "home_channel": {"platform": "alarms", "chat_id": "operator-reports", "name": "Operator reports"}}
     if platforms:
@@ -186,9 +210,14 @@ def main(kit: Path, home: Path):
              "delegate_task": "deny", "skill_manage": "ask",
              "clarify": "allow", "skills_list": "allow", "skill_view": "allow", "session_search": "allow",
              "tool_search": "allow", "tool_describe": "allow", "tool_call": "allow"}
+    if alarms_on:
+        # plant_command is an OT write: allowed by the site's mode and allow list (ot_write below, and the
+        # plugin's own guard: rate limit, a device that exists, a reason, the record).
+        tools.update({"plant_state": "allow", "plant_say": "allow", "plant_command": level(plant_mode != "off")})
     policy = {
         "profile": "pilot-operator", "posture": "sandboxed" if sandbox else "read-only", "tools": dict(sorted(tools.items())),
-        "mcp": {}, "mcp_tools": {},
+        "mcp": ({"essen-ops": "allow"} if ops_mcp else {}), "mcp_tools": {},
+        "ot_write": ({"plant_command": {"mode": plant_mode, "allow": plant_allow}} if alarms_on else {}),
         "terminal_deny": TERMINAL_DENY, "remote_commands": ["ssh", "scp", "sftp", "rsync"], "remote_policy": "deny",
         "secret_paths": [f"{pilot_home}/api_key", f"{pilot_home}/env.sh", f"{pilot_home}/vllm.env",
                          f"{pilot_home}/searxng-secret.env", f"{pilot_home}/obsidian_token", f"{home}/.env",
@@ -205,6 +234,13 @@ def main(kit: Path, home: Path):
     copy_dir(kit / "hermes" / "plugins" / "pilot-policy", home / "plugins" / "pilot-policy")
     if alarms_on:
         copy_dir(kit / "hermes" / "plugins" / "pilot-alarms", home / "plugins" / "pilot-alarms")
+        if ranges_src:
+            rp = Path(ranges_src).expanduser()
+            rp = rp if rp.is_absolute() else kit / rp
+            if not rp.is_file():
+                sys.exit(f"hermes/render.py: HERMES_PLANT_RANGES {ranges_src} is not a file")
+            json.loads(rp.read_text())
+            shutil.copyfile(rp, home / "plugins" / "pilot-alarms" / "ranges.json")
     elif (home / "plugins" / "pilot-alarms").exists():
         shutil.rmtree(home / "plugins" / "pilot-alarms")
     write(home / "plugins" / "pilot-policy" / "policy.json", json.dumps(policy, indent=2) + "\n")
@@ -229,7 +265,9 @@ def main(kit: Path, home: Path):
         "state_dir": f"{env('PILOT_LOGS')}/operator",
         "mem_warn_gib": 8, "mem_crit_gib": 5, "disk_warn_pct": 85, "disk_crit_pct": 95}, indent=2) + "\n")
     print(f"toolsets {', '.join(toolsets)}; plugins {', '.join(plugins)}; web {'on' if web else 'off'}; "
-          f"sandbox {'docker' if sandbox else 'off'}; alarms {'on' if alarms_on else 'off'}; effort {env('HERMES_EFFORT')}; "
+          f"sandbox {'docker' if sandbox else 'off'}; alarms {'on' if alarms_on else 'off'}"
+          f"{f'; sim chat {sim_prefix}; plant commands {plant_mode}' if alarms_on else ''}"
+          f"{'; essen-ops MCP' if ops_mcp else ''}; effort {env('HERMES_EFFORT')}; "
           f"delivery {'ntfy' if 'ntfy' in (config.get('platforms') or {}) else 'local'}")
 
 

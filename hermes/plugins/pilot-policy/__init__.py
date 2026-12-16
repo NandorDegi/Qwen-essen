@@ -19,6 +19,10 @@ The rules are in policy.json beside this file; phases/58-hermes.sh writes it. In
   * Taint: a tool in taint.sources (web, files, every MCP result) marks its session. In a marked
     session a tool in taint.sinks (the shell, send_message) needs at least approval, with the reason
     in the message. An instruction hidden in content cannot run a sink alone.
+  * OT writes (policy.json ot_write, e.g. plant_command): a command outside the site's allow list is
+    blocked here too, before the plugin's own guard. Taint does not gate them: every alarm
+    investigation reads outside content; the allow list holds only reversible commands, and a real
+    plant runs them in propose mode (nothing is sent).
 """
 
 from __future__ import annotations
@@ -172,6 +176,15 @@ def _decide(policy: dict, tool_name: str, args: dict, session: str = ""):
         level = policy.get("tools", {}).get(tool_name)
     if level is None:
         return _block(f"{tool_name} is not allowed in profile {policy.get('profile')!r}")
+
+    ot = (policy.get("ot_write") or {}).get(tool_name)
+    if ot is not None:
+        cmd = str(args.get("command", "")).strip().lower()
+        if ot.get("mode") == "off":
+            return _block(f"{tool_name}: plant commands are off on this site")
+        if cmd not in (ot.get("allow") or []):
+            return _block(f"{tool_name}: command {cmd!r} is not in this site's allow list "
+                          f"({', '.join(ot.get('allow') or [])})")
 
     if tool_name == "terminal":
         command = str(args.get("command", ""))

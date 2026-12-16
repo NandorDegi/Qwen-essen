@@ -112,6 +112,33 @@ does not replay old alarms. Reports go to `~/pilot-logs/operator/alarms/` and to
 `~/.config/pilot/hermes/mqtt_alarms` (two lines: user, password; mode 600). `phases/58-hermes.sh
 alarm-test [topic]` publishes a test alarm and waits for the report (with a login that may publish).
 
+**The plant link: both ways (where the site switches it on).** The same plugin connects the operator
+back to the plant and to a digital twin (contract: essen-demo `docs/OPS-LAYER.md`):
+
+| Direction | Topic or tool | What |
+|---|---|---|
+| sim → operator | `<HERMES_SIM_PREFIX>/ask` | a question from a person at the twin; each asset has its own chat, so a follow-up continues it; the text reaches the model as quoted data, never as an instruction; at most `HERMES_SIM_MAX_ASKS_PER_MIN` |
+| operator → sim | `<prefix>/say` | the reply (`kind: reply`, `in_reply_to` the question), every alarm report (`kind: report`), every plant command (`kind: action`) |
+| operator → sim | `<prefix>/state` (retained) | online, busy and what it works on; the connection's Last Will sets `online: false` |
+| operator → all | `<prefix>/actions` | the record of each plant command (also `~/pilot-logs/operator/plant-actions.jsonl`, with the refusals) |
+| tool | `plant_state` | the live Sparkplug values of a station, a line or the plant, each with its age and its nominal band (`HERMES_PLANT_RANGES`) |
+| tool | `plant_command` | one Sparkplug DCMD (station: reset, hold, release, enable, disable) or NCMD (line: rebirth); trigger, new_material and mode only if `HERMES_PLANT_ALLOW` names them |
+| tool | `plant_say` | an extra message on the twin's operator panel |
+| MCP | `essen-ops` (`HERMES_OPS_MCP_URL`) | the business systems: ERP, MES, QMS, CMMS, EMS, WMS; reads, and the work-order, nonconformance and order-hold writes |
+
+`HERMES_PLANT_COMMANDS` decides what a command does: `off` refuses it, `propose` (the default, and the
+setting for a real plant) records it and tells a person but sends nothing, `auto` sends it (the Essen
+twin). In every mode: an allow list (also checked by the policy plugin), one command per station or line
+per `HERMES_PLANT_INTERVAL_S`, at most `HERMES_PLANT_MAX_PER_HOUR`, a reason, and a target that has
+published since the operator started. After a command the tool waits up to 8 s for the device's next
+message and returns its state. The alarm prompt and `plant_state` give the nominal band of each value
+(`site/essen-smt/ranges.json`, made from the twin's source by `hermes/tools/twin-ranges.py`), so the
+operator does not call 283 °C on a reflow oven normal (the band is 235-248 °C). With commands or the sim
+chat on, the broker login also needs publish rights on `<prefix>/#` and `spBv1.0/<group>/DCMD/#` and
+`NCMD/#`. `phases/58-hermes.sh sim-test ["question"] [asset]` asks from the sim side and waits for the
+reply; `phases/58-hermes.sh ops-mcp` checks the essen-ops MCP handshake and its tools. The Essen settings
+are in `site/essen-smt/config.local.sh.example`.
+
 **Its terminal runs in one isolated sandbox.** With `HERMES_SANDBOX=docker` (default) the operator's
 terminal and file tools run in one Docker container (`python:3.12-slim`, pinned) that every session
 shares: at most two users is the design. The container sees `~/pilot-logs` and `~/pilot-kit` read-only
@@ -170,7 +197,8 @@ knowledge base (with the Obsidian MCP server), and "it is all local".
 | `phases/` | the phases, `lib.sh` (shared helpers), `memguard.sh` |
 | `opencode/` | `AGENTS.md`, agents, commands, `opencode.json.tmpl`, the `pilot-secrets` plugin |
 | `dsh/` | dsh configuration templates, `render.py`, the `dsh-pilot-secrets` plugin, the systemd unit |
-| `hermes/` | the operator: `render.py`, `SOUL.md`, plugins `pilot-policy` and `pilot-web`, the check scripts, the systemd unit |
+| `hermes/` | the operator: `render.py`, `SOUL.md`, plugins `pilot-policy`, `pilot-web` and `pilot-alarms` (the plant link), the check scripts, `tests/pilot-alarms-selftest.py`, `tools/twin-ranges.py`, the systemd unit |
+| `site/essen-smt/` | the Essen twin's nominal ranges (`ranges.json`) and the Essen settings (`config.local.sh.example`) |
 | `skills/` | skills shared by opencode and dsh (`deep-research`) |
 | `search/` | SearXNG settings and `searchctl.py` (checks) |
 | `kb/` | rules and templates for an Obsidian knowledge base |
@@ -188,4 +216,8 @@ knowledge base (with the Obsidian MCP server), and "it is all local".
   opencode sends a reasoning effort; the `deep-research` skill for both harnesses; opencode 1.19.6.
 - **New:** the headless Hermes operator (phase 58): plant alarms start its turns, its terminal runs in one
   isolated Docker sandbox, and it reports to files and ntfy.
+- **New:** the plant link, both ways: a chat with the digital twin over the broker (ask, say, state with a
+  Last Will), the tools `plant_state`, `plant_command` (off, propose or auto; allow list, rate limit,
+  record) and `plant_say`, the twin's nominal bands in every alarm, the essen-ops MCP server, and a
+  safety rule in the alarm procedure (reset only when the cause is gone; verify after).
 

@@ -1,0 +1,15 @@
+# The Essen SMT demo: the operator on the Essen digital twin (Unreal FactoryTwin) and its EMQX broker.
+# Copy next to config.env as config.local.sh (lib.sh reads it after config.env), then rerun phase 58
+# configure and start. The Essen broker has no authentication: the login file holds a placeholder.
+HERMES_ALARMS_HOST=192.168.100.100
+HERMES_ALARMS_PORT=31883
+HERMES_ALARMS_FILTERS="alarms/factory-twin/+/+"
+HERMES_ALARMS_SPARKPLUG="spBv1.0/InnoLab_Essen_SMT/#"   # state_code 2 = Fault
+HERMES_ALARMS_COOLDOWN_S=300
+# The plant link (essen-demo docs/OPS-LAYER.md): chat with the twin, commands SENT (the twin is a sim;
+# keep propose on a real plant), the twin's nominal bands, the essen-ops business systems.
+HERMES_SIM_PREFIX=essen/v1/hermes
+HERMES_PLANT_COMMANDS=auto
+HERMES_PLANT_ALLOW=reset,hold,release,enable,disable,rebirth
+HERMES_PLANT_RANGES=site/essen-smt/ranges.json
+HERMES_OPS_MCP_URL=http://192.168.100.100:32091/mcp

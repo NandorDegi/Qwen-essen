@@ -1,0 +1,1485 @@
+{
+ "_source": "hermes/tools/twin-ranges.py from the twin's seed commandlets (unreal/PCB_Essen/Plugins/FactoryTwin/Source/FactorySim/Private); rerun, do not edit",
+ "site": "Essen SMT (InnoLab_Essen_SMT, Line1..Line3)",
+ "meaning": {
+  "nominal": "the band the value stays in while the station runs normally",
+  "absolute": "the physical limits of the reading",
+  "fault_value": "the value the twin drives the metric to when the station is in a fault",
+  "state_code": {
+   "0": "Idle",
+   "1": "Running",
+   "2": "Fault",
+   "3": "Blocked",
+   "4": "Warmup",
+   "5": "Cooldown"
+  },
+  "synthetic": "state_code, part_id, current_part_id, event_type, ready, busy, station_enabled, control_mode, inspection_result, fail_counter: every station; no range"
+ },
+ "devices": {
+  "ASSEMBLY_ROBOT": {
+   "archetype": "A_RoboticArm",
+   "inspection_station": false,
+   "fail_rate": null,
+   "metrics": {
+    "tcp_speed_mms": {
+     "unit": "mm/s",
+     "nominal": [
+      120,
+      900
+     ],
+     "absolute": [
+      0,
+      1500
+     ],
+     "idle_value": 0,
+     "fault_value": 0
+    },
+    "joint_load_pct": {
+     "unit": "%",
+     "nominal": [
+      18,
+      62
+     ],
+     "absolute": [
+      0,
+      100
+     ],
+     "idle_value": 0,
+     "fault_value": 98
+    },
+    "payload_kg": {
+     "unit": "kg",
+     "nominal": [
+      0.4,
+      1.8
+     ],
+     "absolute": [
+      0,
+      5
+     ],
+     "idle_value": 0,
+     "fault_value": 0
+    },
+    "cycle_time_sec": {
+     "unit": "s",
+     "nominal": [
+      3,
+      8
+     ],
+     "absolute": [
+      1,
+      20
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "AUTO_OPTICALINSP": {
+   "archetype": "A_VisionInspection",
+   "inspection_station": true,
+   "fail_rate": 0.02,
+   "metrics": {
+    "cycle_time_sec": {
+     "unit": "s",
+     "nominal": [
+      2,
+      3
+     ],
+     "absolute": [
+      1.5,
+      5
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "COMPONENT_PLACER": {
+   "archetype": "A_PickAndPlace",
+   "inspection_station": false,
+   "fail_rate": null,
+   "metrics": {
+    "arm_pos_x": {
+     "unit": "mm",
+     "nominal": [
+      40,
+      380
+     ],
+     "absolute": [
+      0,
+      460
+     ],
+     "idle_value": 0,
+     "fault_value": 0
+    },
+    "arm_pos_y": {
+     "unit": "mm",
+     "nominal": [
+      30,
+      290
+     ],
+     "absolute": [
+      0,
+      340
+     ],
+     "idle_value": 0,
+     "fault_value": 0
+    },
+    "arm_pos_z": {
+     "unit": "mm",
+     "nominal": [
+      88,
+      96
+     ],
+     "absolute": [
+      82,
+      102
+     ],
+     "idle_value": 95,
+     "fault_value": 95
+    },
+    "cycle_time": {
+     "unit": "s",
+     "nominal": [
+      0.4,
+      2.5
+     ],
+     "absolute": [
+      0.05,
+      6
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "Conveyor": {
+   "archetype": "A_Conveyor",
+   "inspection_station": false,
+   "fail_rate": null,
+   "metrics": {
+    "belt_speed": {
+     "unit": "m/min",
+     "nominal": [
+      8,
+      18
+     ],
+     "absolute": [
+      0,
+      25
+     ],
+     "idle_value": 0,
+     "fault_value": 0
+    },
+    "motor_temp": {
+     "unit": "C",
+     "nominal": [
+      35,
+      65
+     ],
+     "absolute": [
+      15,
+      105
+     ],
+     "idle_value": 22,
+     "fault_value": 95
+    },
+    "rpm": {
+     "unit": "RPM",
+     "nominal": [
+      1800,
+      3500
+     ],
+     "absolute": [
+      0,
+      4500
+     ],
+     "idle_value": 0,
+     "fault_value": 0
+    },
+    "torque": {
+     "unit": "",
+     "nominal": [
+      240,
+      320
+     ],
+     "absolute": [
+      0,
+      450
+     ],
+     "idle_value": 5,
+     "fault_value": 420
+    }
+   }
+  },
+  "EOL_TEST": {
+   "archetype": "A_FunctionalTest",
+   "inspection_station": true,
+   "fail_rate": 0.015,
+   "metrics": {
+    "supply_current_ma": {
+     "unit": "mA",
+     "nominal": [
+      90,
+      140
+     ],
+     "absolute": [
+      0,
+      400
+     ],
+     "idle_value": 0,
+     "fault_value": 380
+    },
+    "boot_time_ms": {
+     "unit": "ms",
+     "nominal": [
+      380,
+      520
+     ],
+     "absolute": [
+      0,
+      3000
+     ],
+     "idle_value": 0,
+     "fault_value": 2900
+    },
+    "cycle_time_sec": {
+     "unit": "s",
+     "nominal": [
+      10,
+      18
+     ],
+     "absolute": [
+      5,
+      40
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "FLASH_PROGRAMMING": {
+   "archetype": "A_Programming",
+   "inspection_station": true,
+   "fail_rate": 0.01,
+   "metrics": {
+    "flash_throughput_kbs": {
+     "unit": "kB/s",
+     "nominal": [
+      480,
+      620
+     ],
+     "absolute": [
+      0,
+      800
+     ],
+     "idle_value": 0,
+     "fault_value": 40
+    },
+    "flash_bytes": {
+     "unit": "B",
+     "nominal": [
+      262144,
+      262144
+     ],
+     "absolute": [
+      0,
+      1048576
+     ],
+     "idle_value": 0
+    },
+    "cycle_time_sec": {
+     "unit": "s",
+     "nominal": [
+      4,
+      7
+     ],
+     "absolute": [
+      2,
+      20
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "HOUSING_ASSEMBLY": {
+   "archetype": "A_OperatorBench",
+   "inspection_station": false,
+   "fail_rate": null,
+   "metrics": {
+    "cycle_time_sec": {
+     "unit": "s",
+     "nominal": [
+      8,
+      16
+     ],
+     "absolute": [
+      4,
+      45
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "ICT": {
+   "archetype": "A_ElectricalTest",
+   "inspection_station": true,
+   "fail_rate": 0.03,
+   "metrics": {
+    "test_voltage_v": {
+     "unit": "V",
+     "nominal": [
+      11.8,
+      12.2
+     ],
+     "absolute": [
+      0,
+      15
+     ],
+     "idle_value": 0,
+     "fault_value": 8.5
+    },
+    "test_current_ma": {
+     "unit": "mA",
+     "nominal": [
+      120,
+      180
+     ],
+     "absolute": [
+      0,
+      500
+     ],
+     "idle_value": 0,
+     "fault_value": 470
+    },
+    "insulation_mohm": {
+     "unit": "MOhm",
+     "nominal": [
+      45,
+      90
+     ],
+     "absolute": [
+      0,
+      120
+     ],
+     "idle_value": 0,
+     "fault_value": 2
+    },
+    "cycle_time_sec": {
+     "unit": "s",
+     "nominal": [
+      8,
+      14
+     ],
+     "absolute": [
+      4,
+      30
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "LASER_MARKING": {
+   "archetype": "A_LaserProcess",
+   "inspection_station": false,
+   "fail_rate": null,
+   "metrics": {
+    "laser_temp_c": {
+     "unit": "C",
+     "nominal": [
+      38,
+      52
+     ],
+     "absolute": [
+      20,
+      110
+     ],
+     "idle_value": 28,
+     "fault_value": 101
+    },
+    "laser_power_pct": {
+     "unit": "%",
+     "nominal": [
+      55,
+      90
+     ],
+     "absolute": [
+      0,
+      100
+     ],
+     "idle_value": 0,
+     "fault_value": 0
+    },
+    "fume_extractor_rpm": {
+     "unit": "RPM",
+     "nominal": [
+      2800,
+      3300
+     ],
+     "absolute": [
+      0,
+      3500
+     ],
+     "idle_value": 0,
+     "fault_value": 3500
+    },
+    "cycle_time_sec": {
+     "unit": "s",
+     "nominal": [
+      12,
+      17
+     ],
+     "absolute": [
+      10,
+      25
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "LINE_CONTROLLER": {
+   "archetype": "A_Controller",
+   "inspection_station": false,
+   "fail_rate": null,
+   "metrics": {
+    "scan_time_ms": {
+     "unit": "ms",
+     "nominal": [
+      1.5,
+      4.5
+     ],
+     "absolute": [
+      0,
+      30
+     ],
+     "idle_value": 0.9,
+     "fault_value": 28
+    },
+    "chassis_temp_c": {
+     "unit": "C",
+     "nominal": [
+      34,
+      52
+     ],
+     "absolute": [
+      15,
+      90
+     ],
+     "idle_value": 24,
+     "fault_value": 86
+    },
+    "cpu_load_pct": {
+     "unit": "%",
+     "nominal": [
+      12,
+      38
+     ],
+     "absolute": [
+      0,
+      100
+     ],
+     "idle_value": 4,
+     "fault_value": 97
+    },
+    "memory_free_mb": {
+     "unit": "MB",
+     "nominal": [
+      360,
+      470
+     ],
+     "absolute": [
+      0,
+      512
+     ],
+     "idle_value": 496,
+     "fault_value": 12
+    },
+    "mqtt_publish_rate": {
+     "unit": "msg/s",
+     "nominal": [
+      6,
+      24
+     ],
+     "absolute": [
+      0,
+      60
+     ],
+     "idle_value": 0,
+     "fault_value": 0
+    },
+    "network_latency_ms": {
+     "unit": "ms",
+     "nominal": [
+      0.4,
+      3.5
+     ],
+     "absolute": [
+      0,
+      250
+     ],
+     "idle_value": 0.3,
+     "fault_value": 240
+    },
+    "io_points_active": {
+     "unit": "",
+     "nominal": [
+      18,
+      52
+     ],
+     "absolute": [
+      0,
+      64
+     ],
+     "idle_value": 0
+    }
+   }
+  },
+  "LOADER": {
+   "archetype": "A_Buffer",
+   "inspection_station": false,
+   "fail_rate": null,
+   "metrics": {
+    "fill_pct": {
+     "unit": "%",
+     "nominal": [
+      0,
+      60
+     ],
+     "absolute": [
+      0,
+      100
+     ],
+     "idle_value": 0,
+     "fault_value": 100
+    },
+    "occupancy": {
+     "unit": "units",
+     "nominal": [
+      0,
+      10
+     ],
+     "absolute": [
+      0,
+      20
+     ],
+     "idle_value": 0
+    }
+   }
+  },
+  "PACKAGING": {
+   "archetype": "A_Packaging",
+   "inspection_station": false,
+   "fail_rate": null,
+   "metrics": {
+    "seal_temp_c": {
+     "unit": "C",
+     "nominal": [
+      140,
+      165
+     ],
+     "absolute": [
+      20,
+      200
+     ],
+     "idle_value": 22,
+     "fault_value": 195
+    },
+    "units_in_carton": {
+     "unit": "units",
+     "nominal": [
+      0,
+      24
+     ],
+     "absolute": [
+      0,
+      24
+     ],
+     "idle_value": 0
+    },
+    "cycle_time_sec": {
+     "unit": "s",
+     "nominal": [
+      6,
+      11
+     ],
+     "absolute": [
+      3,
+      25
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "PCB_CLEANER": {
+   "archetype": "A_ManualStation",
+   "inspection_station": false,
+   "fail_rate": null,
+   "metrics": {
+    "cycle_time_sec": {
+     "unit": "s",
+     "nominal": [
+      25,
+      90
+     ],
+     "absolute": [
+      10,
+      300
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "PIN_CHECK": {
+   "archetype": "A_VisionInspection",
+   "inspection_station": true,
+   "fail_rate": 0.02,
+   "metrics": {
+    "cycle_time_sec": {
+     "unit": "s",
+     "nominal": [
+      2,
+      3
+     ],
+     "absolute": [
+      1.5,
+      5
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "PIN_INSERTION": {
+   "archetype": "A_PressInsertion",
+   "inspection_station": false,
+   "fail_rate": null,
+   "metrics": {
+    "insertion_force_n": {
+     "unit": "N",
+     "nominal": [
+      180,
+      260
+     ],
+     "absolute": [
+      0,
+      400
+     ],
+     "idle_value": 0,
+     "fault_value": 385
+    },
+    "insertion_depth_mm": {
+     "unit": "mm",
+     "nominal": [
+      3.8,
+      4.2
+     ],
+     "absolute": [
+      0,
+      6
+     ],
+     "idle_value": 0,
+     "fault_value": 1.5
+    },
+    "cycle_time_sec": {
+     "unit": "s",
+     "nominal": [
+      1.2,
+      2.4
+     ],
+     "absolute": [
+      0.5,
+      6
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "PIN_INSPECTION": {
+   "archetype": "A_OperatorBench",
+   "inspection_station": false,
+   "fail_rate": null,
+   "metrics": {
+    "cycle_time_sec": {
+     "unit": "s",
+     "nominal": [
+      8,
+      16
+     ],
+     "absolute": [
+      4,
+      45
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "REFLOW_OVEN": {
+   "archetype": "A_ThermalProcess",
+   "inspection_station": false,
+   "fail_rate": null,
+   "metrics": {
+    "oven_temp_c": {
+     "unit": "C",
+     "nominal": [
+      235,
+      248
+     ],
+     "absolute": [
+      20,
+      285
+     ],
+     "idle_value": 30,
+     "fault_value": 283
+    },
+    "cooling_temp_c": {
+     "unit": "C",
+     "nominal": [
+      40,
+      50
+     ],
+     "absolute": [
+      25,
+      70
+     ],
+     "idle_value": 25,
+     "fault_value": 65
+    },
+    "cycle_time_sec": {
+     "unit": "s",
+     "nominal": [
+      175,
+      185
+     ],
+     "absolute": [
+      160,
+      220
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "SOLDER_INSP": {
+   "archetype": "A_VisionInspection",
+   "inspection_station": true,
+   "fail_rate": 0.02,
+   "metrics": {
+    "cycle_time_sec": {
+     "unit": "s",
+     "nominal": [
+      2,
+      3
+     ],
+     "absolute": [
+      1.5,
+      5
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "SOLDER_PASTE": {
+   "archetype": "A_ManualStation",
+   "inspection_station": false,
+   "fail_rate": null,
+   "metrics": {
+    "cycle_time_sec": {
+     "unit": "s",
+     "nominal": [
+      25,
+      90
+     ],
+     "absolute": [
+      10,
+      300
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  }
+ },
+ "archetypes": {
+  "A_Buffer": {
+   "description": "Accumulation buffer between stations. Occupancy is the interesting tag: a buffer sitting full marks the station downstream of it as the constraint.",
+   "metrics": {
+    "fill_pct": {
+     "unit": "%",
+     "nominal": [
+      0,
+      60
+     ],
+     "absolute": [
+      0,
+      100
+     ],
+     "idle_value": 0,
+     "fault_value": 100
+    },
+    "occupancy": {
+     "unit": "units",
+     "nominal": [
+      0,
+      10
+     ],
+     "absolute": [
+      0,
+      20
+     ],
+     "idle_value": 0
+    }
+   }
+  },
+  "A_Controller": {
+   "description": "The line's control cabinet: a DIN-rail PLC and its I/O. Processes no material, so it reports its own health instead -- scan time, load, temperature, and whether its link to the broker is keeping up. Modelled on a groov EPIC.",
+   "metrics": {
+    "scan_time_ms": {
+     "unit": "ms",
+     "nominal": [
+      1.5,
+      4.5
+     ],
+     "absolute": [
+      0,
+      30
+     ],
+     "idle_value": 0.9,
+     "fault_value": 28
+    },
+    "chassis_temp_c": {
+     "unit": "C",
+     "nominal": [
+      34,
+      52
+     ],
+     "absolute": [
+      15,
+      90
+     ],
+     "idle_value": 24,
+     "fault_value": 86
+    },
+    "cpu_load_pct": {
+     "unit": "%",
+     "nominal": [
+      12,
+      38
+     ],
+     "absolute": [
+      0,
+      100
+     ],
+     "idle_value": 4,
+     "fault_value": 97
+    },
+    "memory_free_mb": {
+     "unit": "MB",
+     "nominal": [
+      360,
+      470
+     ],
+     "absolute": [
+      0,
+      512
+     ],
+     "idle_value": 496,
+     "fault_value": 12
+    },
+    "mqtt_publish_rate": {
+     "unit": "msg/s",
+     "nominal": [
+      6,
+      24
+     ],
+     "absolute": [
+      0,
+      60
+     ],
+     "idle_value": 0,
+     "fault_value": 0
+    },
+    "network_latency_ms": {
+     "unit": "ms",
+     "nominal": [
+      0.4,
+      3.5
+     ],
+     "absolute": [
+      0,
+      250
+     ],
+     "idle_value": 0.3,
+     "fault_value": 240
+    },
+    "io_points_active": {
+     "unit": "",
+     "nominal": [
+      18,
+      52
+     ],
+     "absolute": [
+      0,
+      64
+     ],
+     "idle_value": 0
+    }
+   }
+  },
+  "A_Conveyor": {
+   "description": "Continuous transport. Runs whenever the line runs; carries material between stations.",
+   "metrics": {
+    "belt_speed": {
+     "unit": "m/min",
+     "nominal": [
+      8,
+      18
+     ],
+     "absolute": [
+      0,
+      25
+     ],
+     "idle_value": 0,
+     "fault_value": 0
+    },
+    "motor_temp": {
+     "unit": "C",
+     "nominal": [
+      35,
+      65
+     ],
+     "absolute": [
+      15,
+      105
+     ],
+     "idle_value": 22,
+     "fault_value": 95
+    },
+    "rpm": {
+     "unit": "RPM",
+     "nominal": [
+      1800,
+      3500
+     ],
+     "absolute": [
+      0,
+      4500
+     ],
+     "idle_value": 0,
+     "fault_value": 0
+    },
+    "torque": {
+     "unit": "",
+     "nominal": [
+      240,
+      320
+     ],
+     "absolute": [
+      0,
+      450
+     ],
+     "idle_value": 5,
+     "fault_value": 420
+    }
+   }
+  },
+  "A_ElectricalTest": {
+   "description": "In-circuit test on a bed of nails. Reports rail voltage, draw and insulation resistance, and a pass/fail verdict per board.",
+   "metrics": {
+    "test_voltage_v": {
+     "unit": "V",
+     "nominal": [
+      11.8,
+      12.2
+     ],
+     "absolute": [
+      0,
+      15
+     ],
+     "idle_value": 0,
+     "fault_value": 8.5
+    },
+    "test_current_ma": {
+     "unit": "mA",
+     "nominal": [
+      120,
+      180
+     ],
+     "absolute": [
+      0,
+      500
+     ],
+     "idle_value": 0,
+     "fault_value": 470
+    },
+    "insulation_mohm": {
+     "unit": "MOhm",
+     "nominal": [
+      45,
+      90
+     ],
+     "absolute": [
+      0,
+      120
+     ],
+     "idle_value": 0,
+     "fault_value": 2
+    },
+    "cycle_time_sec": {
+     "unit": "s",
+     "nominal": [
+      8,
+      14
+     ],
+     "absolute": [
+      4,
+      30
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "A_FunctionalTest": {
+   "description": "End-of-line functional test: powers the finished unit and exercises it as the customer would. The last gate before packing, so its fail rate is the one that reaches the customer if it drifts.",
+   "metrics": {
+    "supply_current_ma": {
+     "unit": "mA",
+     "nominal": [
+      90,
+      140
+     ],
+     "absolute": [
+      0,
+      400
+     ],
+     "idle_value": 0,
+     "fault_value": 380
+    },
+    "boot_time_ms": {
+     "unit": "ms",
+     "nominal": [
+      380,
+      520
+     ],
+     "absolute": [
+      0,
+      3000
+     ],
+     "idle_value": 0,
+     "fault_value": 2900
+    },
+    "cycle_time_sec": {
+     "unit": "s",
+     "nominal": [
+      10,
+      18
+     ],
+     "absolute": [
+      5,
+      40
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "A_LaserProcess": {
+   "description": "Laser marking or cutting station with fume extraction. Has a distinct warmup where the source is powered but not yet at working output.",
+   "metrics": {
+    "laser_temp_c": {
+     "unit": "C",
+     "nominal": [
+      38,
+      52
+     ],
+     "absolute": [
+      20,
+      110
+     ],
+     "idle_value": 28,
+     "fault_value": 101
+    },
+    "laser_power_pct": {
+     "unit": "%",
+     "nominal": [
+      55,
+      90
+     ],
+     "absolute": [
+      0,
+      100
+     ],
+     "idle_value": 0,
+     "fault_value": 0
+    },
+    "fume_extractor_rpm": {
+     "unit": "RPM",
+     "nominal": [
+      2800,
+      3300
+     ],
+     "absolute": [
+      0,
+      3500
+     ],
+     "idle_value": 0,
+     "fault_value": 3500
+    },
+    "cycle_time_sec": {
+     "unit": "s",
+     "nominal": [
+      12,
+      17
+     ],
+     "absolute": [
+      10,
+      25
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "A_LineAggregate": {
+   "description": "Whole-line rollup. Event-driven only: it has no tick cadence and publishes takt time when a board completes the line.",
+   "metrics": {
+    "cycle_time": {
+     "unit": "s",
+     "nominal": [
+      125,
+      195
+     ],
+     "absolute": [
+      100,
+      240
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "A_ManualStation": {
+   "description": "Operator-paced station such as the PCB cleaner or solder paste station. No warmup or cooldown ramp, longer and more variable cycles, and a reduced tag set: what a manual station can report is what the operator signals, not instrumentation.",
+   "metrics": {
+    "cycle_time_sec": {
+     "unit": "s",
+     "nominal": [
+      25,
+      90
+     ],
+     "absolute": [
+      10,
+      300
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "A_OperatorBench": {
+   "description": "A bench worked by a person rather than a machine. Distinct from the generic manual station in that its pace is human: cycle time spreads much wider than any automated step, it drifts across a shift rather than holding a set point, and the bench is idle whenever nobody is stood at it. Pair it with an operator so the floor shows what the tag says.",
+   "metrics": {
+    "cycle_time_sec": {
+     "unit": "s",
+     "nominal": [
+      8,
+      16
+     ],
+     "absolute": [
+      4,
+      45
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "A_Packaging": {
+   "description": "Cartoning and sealing. Units-per-carton is a running count rather than a measurement, so it is an integer tag.",
+   "metrics": {
+    "seal_temp_c": {
+     "unit": "C",
+     "nominal": [
+      140,
+      165
+     ],
+     "absolute": [
+      20,
+      200
+     ],
+     "idle_value": 22,
+     "fault_value": 195
+    },
+    "units_in_carton": {
+     "unit": "units",
+     "nominal": [
+      0,
+      24
+     ],
+     "absolute": [
+      0,
+      24
+     ],
+     "idle_value": 0
+    },
+    "cycle_time_sec": {
+     "unit": "s",
+     "nominal": [
+      6,
+      11
+     ],
+     "absolute": [
+      3,
+      25
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "A_PickAndPlace": {
+   "description": "Gantry placement head. Axis positions sweep continuously while running.",
+   "metrics": {
+    "arm_pos_x": {
+     "unit": "mm",
+     "nominal": [
+      40,
+      380
+     ],
+     "absolute": [
+      0,
+      460
+     ],
+     "idle_value": 0,
+     "fault_value": 0
+    },
+    "arm_pos_y": {
+     "unit": "mm",
+     "nominal": [
+      30,
+      290
+     ],
+     "absolute": [
+      0,
+      340
+     ],
+     "idle_value": 0,
+     "fault_value": 0
+    },
+    "arm_pos_z": {
+     "unit": "mm",
+     "nominal": [
+      88,
+      96
+     ],
+     "absolute": [
+      82,
+      102
+     ],
+     "idle_value": 95,
+     "fault_value": 95
+    },
+    "cycle_time": {
+     "unit": "s",
+     "nominal": [
+      0.4,
+      2.5
+     ],
+     "absolute": [
+      0.05,
+      6
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "A_PressInsertion": {
+   "description": "Servo press for press-fit pins and connectors. Force and depth are the process signature: a pin that reads low force at full depth was not gripped, and one that reads high force short of depth hit an obstruction.",
+   "metrics": {
+    "insertion_force_n": {
+     "unit": "N",
+     "nominal": [
+      180,
+      260
+     ],
+     "absolute": [
+      0,
+      400
+     ],
+     "idle_value": 0,
+     "fault_value": 385
+    },
+    "insertion_depth_mm": {
+     "unit": "mm",
+     "nominal": [
+      3.8,
+      4.2
+     ],
+     "absolute": [
+      0,
+      6
+     ],
+     "idle_value": 0,
+     "fault_value": 1.5
+    },
+    "cycle_time_sec": {
+     "unit": "s",
+     "nominal": [
+      1.2,
+      2.4
+     ],
+     "absolute": [
+      0.5,
+      6
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "A_Programming": {
+   "description": "Firmware flashing and verification. Throughput is the useful signal: a slow write usually means a marginal connection rather than a slow part.",
+   "metrics": {
+    "flash_throughput_kbs": {
+     "unit": "kB/s",
+     "nominal": [
+      480,
+      620
+     ],
+     "absolute": [
+      0,
+      800
+     ],
+     "idle_value": 0,
+     "fault_value": 40
+    },
+    "flash_bytes": {
+     "unit": "B",
+     "nominal": [
+      262144,
+      262144
+     ],
+     "absolute": [
+      0,
+      1048576
+     ],
+     "idle_value": 0
+    },
+    "cycle_time_sec": {
+     "unit": "s",
+     "nominal": [
+      4,
+      7
+     ],
+     "absolute": [
+      2,
+      20
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "A_RoboticArm": {
+   "description": "Articulated handling robot. Pairs with the rigged UR5e and Fanuc assets already in the project, so the published joint load and TCP speed describe the same motion the animation is playing.",
+   "metrics": {
+    "tcp_speed_mms": {
+     "unit": "mm/s",
+     "nominal": [
+      120,
+      900
+     ],
+     "absolute": [
+      0,
+      1500
+     ],
+     "idle_value": 0,
+     "fault_value": 0
+    },
+    "joint_load_pct": {
+     "unit": "%",
+     "nominal": [
+      18,
+      62
+     ],
+     "absolute": [
+      0,
+      100
+     ],
+     "idle_value": 0,
+     "fault_value": 98
+    },
+    "payload_kg": {
+     "unit": "kg",
+     "nominal": [
+      0.4,
+      1.8
+     ],
+     "absolute": [
+      0,
+      5
+     ],
+     "idle_value": 0,
+     "fault_value": 0
+    },
+    "cycle_time_sec": {
+     "unit": "s",
+     "nominal": [
+      3,
+      8
+     ],
+     "absolute": [
+      1,
+      20
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "A_ThermalProcess": {
+   "description": "Oven or furnace with a heated zone and a cooling zone. Temperatures follow an exponential approach rather than a linear ramp.",
+   "metrics": {
+    "oven_temp_c": {
+     "unit": "C",
+     "nominal": [
+      235,
+      248
+     ],
+     "absolute": [
+      20,
+      285
+     ],
+     "idle_value": 30,
+     "fault_value": 283
+    },
+    "cooling_temp_c": {
+     "unit": "C",
+     "nominal": [
+      40,
+      50
+     ],
+     "absolute": [
+      25,
+      70
+     ],
+     "idle_value": 25,
+     "fault_value": 65
+    },
+    "cycle_time_sec": {
+     "unit": "s",
+     "nominal": [
+      175,
+      185
+     ],
+     "absolute": [
+      160,
+      220
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  },
+  "A_VisionInspection": {
+   "description": "Optical inspection station. Rolls a pass/fail result per cycle and tracks a failure count. Instances add the measurements they actually take: AOI reports component offset and solder quality, SPI reports paste area and volume.",
+   "metrics": {
+    "cycle_time_sec": {
+     "unit": "s",
+     "nominal": [
+      2,
+      3
+     ],
+     "absolute": [
+      1.5,
+      5
+     ],
+     "note": "published when a cycle ends"
+    }
+   }
+  }
+ }
+}

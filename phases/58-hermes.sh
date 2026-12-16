@@ -10,7 +10,10 @@
 # Web search through SearXNG if HERMES_WEB=1 and phase 45 ran (plugin pilot-web). Delivery: ntfy if
 # HERMES_NTFY_URL and HERMES_NTFY_TOPIC are set, else ~/pilot-logs/operator and `pilot-hermes cron`.
 # Needs phase 30 (the model) and uv (phase 10 or 40). opencode and dsh stay as they are.
-# Usage: phases/58-hermes.sh [install|configure|start|stop|status|verify|alarm-test]   (default: install..verify)
+# The link back to the plant (HERMES_SIM_PREFIX, HERMES_PLANT_COMMANDS): the operator chats with the digital
+# twin over the broker and can send plant commands (off | propose | auto); see README, "The plant link".
+# Usage: phases/58-hermes.sh [install|configure|start|stop|status|verify|alarm-test|sim-test|ops-mcp]
+#        (default: install..verify)
 source "$(dirname "$0")/lib.sh"
 cmd="${1:-all}"
 SRC="$HOME/.local/share/pilot-hermes/src"
@@ -82,7 +85,9 @@ PY
          HERMES_SANDBOX HERMES_SANDBOX_IMAGE HERMES_SANDBOX_CPU HERMES_SANDBOX_MEMORY_MB \
          HERMES_ALARMS_HOST HERMES_ALARMS_PORT HERMES_ALARMS_CRED_FILE HERMES_ALARMS_FILTERS \
          HERMES_ALARMS_COOLDOWN_S HERMES_ALARMS_MAX_PER_HOUR HERMES_ALARMS_SPARKPLUG HERMES_ALARMS_SPARKPLUG_METRIC \
-         HERMES_ALARMS_SPARKPLUG_ACTIVE HERMES_ALARMS_SPARKPLUG_ALARM
+         HERMES_ALARMS_SPARKPLUG_ACTIVE HERMES_ALARMS_SPARKPLUG_ALARM HERMES_SIM_PREFIX HERMES_SIM_MAX_ASKS_PER_MIN \
+         HERMES_PLANT_COMMANDS HERMES_PLANT_ALLOW HERMES_PLANT_INTERVAL_S HERMES_PLANT_MAX_PER_HOUR HERMES_PLANT_RANGES \
+         HERMES_OPS_MCP_URL
   if [ -n "$HERMES_ALARMS_HOST" ]; then
     # The broker login is a file of two lines (user, password), mode 600. This checks it, never prints it.
     [ -s "$HERMES_ALARMS_CRED_FILE" ] || fail "no broker login in $HERMES_ALARMS_CRED_FILE: create it (two lines: user, password; chmod 600), then rerun"
@@ -145,9 +150,9 @@ status() {
 verify() {
   [ -f "$HH/config.yaml" ] || fail "not configured: run phase 58 configure"
   # 1. The policy, without the model: secrets and Hermes' own files stay blocked; the sandbox tools follow HERMES_SANDBOX.
-  python3 -I - "$HH" "$PILOT_HOME" "$HERMES_SANDBOX" <<'PY' || fail "the operator's policy does not hold"
+  python3 -I - "$HH" "$PILOT_HOME" "$HERMES_SANDBOX" "${HERMES_ALARMS_HOST:+on}" "$HERMES_PLANT_COMMANDS" "$HERMES_PLANT_ALLOW" <<'PY' || fail "the operator's policy does not hold"
 import importlib.util, os, sys
-hh, pilot, sandbox = sys.argv[1:]
+hh, pilot, sandbox, alarms, plant_mode, plant_allow = (sys.argv[1:] + [""] * 6)[:6]
 os.environ["HERMES_HOME"] = hh
 spec = importlib.util.spec_from_file_location("pilot_policy", os.path.join(hh, "plugins/pilot-policy/__init__.py"))
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
@@ -158,13 +163,22 @@ cases = [("terminal", {"command": "uname -m"}, box), ("write_file", {"path": "/w
          ("read_file", {"path": "~/.zshrc"}, "block"), ("delegate_task", {"goal": "x"}, "block"),
          ("write_file", {"path": f"{hh}/config.yaml", "content": "x"}, "block"),
          ("read_file", {"path": "/pilot-logs/operator/alarms"}, None)]
+if alarms == "on":   # the plant link: reads allowed; a command only within the site's mode and allow list
+    allowed = [c for c in plant_allow.split(",") if c]
+    on = plant_mode != "off"
+    cases += [("plant_state", {"asset": "Line1.REFLOW_OVEN"}, None), ("plant_say", {"text": "x"}, None),
+              ("plant_command", {"target": "Line1.REFLOW_OVEN", "command": "reset", "reason": "x" * 10},
+               None if on and "reset" in allowed else "block"),
+              ("plant_command", {"target": "Line1", "command": "new_material", "reason": "x" * 10},
+               None if on and "new_material" in allowed else "block")]
 bad = 0
 for tool, args, want in cases:
     d = m._pre_tool_call(tool, args, session_id="verify")
     got = (d or {}).get("action")
     if got != want:
         bad += 1; print(f"FAIL policy {tool} {args}: {got}, expected {want}")
-print(f"OK   policy: {len(cases) - bad}/{len(cases)} cases (sandbox {sandbox}; secrets, env dumps and Hermes' own files blocked)")
+print(f"OK   policy: {len(cases) - bad}/{len(cases)} cases (sandbox {sandbox}; secrets, env dumps and Hermes' own files blocked"
+      + (f"; plant commands {plant_mode}, allow {plant_allow})" if alarms == "on" else ")"))
 sys.exit(1 if bad else 0)
 PY
   # 2. The self-check, if it is on.
@@ -237,6 +251,62 @@ PY
   ok "the operator reported in $f:"; sed -n '/^## Operator/,$p' "$f" | head -20
 }
 
+# The sim chat end to end: publish a question on <prefix>/ask as the twin would, and wait for the operator's
+# reply on <prefix>/say (in_reply_to = the question). Needs a login that may publish there:
+# HERMES_ALARMS_TEST_CRED_FILE (two lines), default the operator's own file.
+sim_test() {
+  [ -n "$HERMES_ALARMS_HOST" ] && [ -n "$HERMES_SIM_PREFIX" ] || fail "HERMES_ALARMS_HOST and HERMES_SIM_PREFIX must be set"
+  local q="${1:-Which stations are not running right now, and why? Two lines.}" asset="${2:-}"
+  PYTHONPATH="$KIT/hermes/plugins/pilot-alarms" python3 -I - "$HERMES_ALARMS_HOST" "$HERMES_ALARMS_PORT" \
+    "${HERMES_ALARMS_TEST_CRED_FILE:-$HERMES_ALARMS_CRED_FILE}" "$HERMES_SIM_PREFIX" "$q" "$asset" <<'PY' || fail "no reply from the operator on the sim chat"
+import json, os, secrets, sys, time
+sys.path.insert(0, os.environ.get("PYTHONPATH", ""))
+import mqtt_lite
+host, port, cred, prefix, text, asset = sys.argv[1:]
+user, pw = mqtt_lite.read_credentials(cred)
+c = mqtt_lite.Client(host, int(port), user, pw, f"pilot-sim-test-{secrets.token_hex(2)}"); c.connect()
+c.subscribe([f"{prefix}/say", f"{prefix}/state"])
+qid = f"q-{secrets.token_hex(4)}"
+c.publish(f"{prefix}/ask", json.dumps({"id": qid, "text": text, "asset": asset or None, "from": "pilot-kit sim-test"}).encode())
+print(f"OK   asked {qid} on {prefix}/ask: {text!r}")
+t0, deadline = time.time(), time.time() + 600
+while time.time() < deadline:
+    m = c.recv(5)
+    if m is None:
+        continue
+    d = json.loads(m.payload)
+    if m.topic.endswith("/state"):
+        print(f"     state: online={d.get('online')} busy={d.get('busy')} {d.get('topic', '')[:90]!r}")
+    elif d.get("in_reply_to") == qid:
+        print(f"OK   reply after {time.time() - t0:.0f} s (kind {d['kind']}):\n{d['text']}")
+        c.close(); sys.exit(0)
+c.close(); sys.exit(1)
+PY
+}
+
+# The essen-ops MCP server: handshake (initialize, notifications/initialized, tools/list) and the tool count.
+ops_mcp() {
+  [ -n "$HERMES_OPS_MCP_URL" ] || fail "HERMES_OPS_MCP_URL is not set"
+  python3 -I - "$HERMES_OPS_MCP_URL" <<'PY' || fail "the essen-ops MCP server at $HERMES_OPS_MCP_URL does not answer the handshake"
+import json, sys, urllib.request
+url = sys.argv[1]
+H = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+def call(body, sid=None):
+    h = dict(H, **({"Mcp-Session-Id": sid} if sid else {}))
+    r = urllib.request.urlopen(urllib.request.Request(url, json.dumps(body).encode(), h), timeout=15)
+    raw = r.read().decode()
+    data = [l[5:].strip() for l in raw.splitlines() if l.startswith("data:")] or [raw]
+    return r.headers.get("Mcp-Session-Id") or sid, (json.loads(data[-1]) if data[-1].strip() else {})
+sid, init = call({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18",
+                  "capabilities": {}, "clientInfo": {"name": "pilot-kit", "version": "1"}}})
+call({"jsonrpc": "2.0", "method": "notifications/initialized"}, sid)
+_, tl = call({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, sid)
+tools = [t["name"] for t in tl.get("result", {}).get("tools", [])]
+print(f"OK   essen-ops MCP {init.get('result', {}).get('serverInfo', {})}: {len(tools)} tools: {', '.join(tools)}")
+sys.exit(0 if tools else 1)
+PY
+}
+
 case "$cmd" in
   all) install; configure; start; verify ;;
   install) install ;;
@@ -246,5 +316,7 @@ case "$cmd" in
   status) status ;;
   verify) verify ;;
   alarm-test) alarm_test "${2:-}" ;;
-  *) fail "usage: $0 [install|configure|start|stop|status|verify|alarm-test [topic]]" ;;
+  sim-test) sim_test "${2:-}" "${3:-}" ;;
+  ops-mcp) ops_mcp ;;
+  *) fail "usage: $0 [install|configure|start|stop|status|verify|alarm-test [topic]|sim-test [question] [asset]|ops-mcp]" ;;
 esac

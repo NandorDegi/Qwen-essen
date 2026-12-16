@@ -93,6 +93,8 @@ the 24/7 operator (`HERMES_ENABLED=1`); opencode stays the default.
 | the operator answers "Provider said: ..." or names another server | a host-wide Hermes policy (`/etc/hermes`) or a wrong model setting | the unit sets `HERMES_MANAGED_DIR` to the operator's own empty directory; rerun phase 58 configure and start |
 | operator log: "SQLite ... WAL-reset corruption bug" | the SQLite of uv's Python 3.13 build | harmless: Hermes uses `journal_mode=DELETE` instead of WAL |
 | no operator report arrives | no ntfy server set, wrong filter, or the broker login cannot subscribe | reports stay in `~/pilot-logs/operator/alarms`; check `HERMES_ALARMS_FILTERS`; `phases/58-hermes.sh alarm-test <topic>` |
+| the twin shows no operator replies | `HERMES_SIM_PREFIX` empty, or a different prefix in the twin | set the prefix the twin uses (Essen: `essen/v1/hermes`), rerun phase 58 configure and restart; `phases/58-hermes.sh sim-test` |
+| `plant_command` answers "proposed, not sent" | `HERMES_PLANT_COMMANDS=propose` (the default) | intended for a real plant; only the operator decides to set `auto`, and only for a twin |
 | phase 58 configure: "no broker login" | `~/.config/pilot/hermes/mqtt_alarms` is missing | ask the operator for a subscribe-only login; they write it there (two lines, mode 600); never handle the password yourself |
 
 ## When you are done
