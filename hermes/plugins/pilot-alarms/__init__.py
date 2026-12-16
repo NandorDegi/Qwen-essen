@@ -12,7 +12,9 @@ The adapter never publishes to the broker: the operator's MQTT login only needs 
 
 config.yaml platforms.alarms.extra: host, port, cred_file (two lines: user, password; never printed),
 watches ([{filter}]), state_file, cooldown_s (1800), max_per_hour (6), ntfy_url, ntfy_topic,
-reply_dir, allowed_users (["plant"]: the one sender this platform has).
+reply_dir, allowed_users (["plant"]: the one sender this platform has), and optionally sparkplug
+({filter: "spBv1.0/<group>/#", metric: "state_code", active: [2], alarm: "FAULT"}): a Sparkplug B
+device is in alarm while that metric has one of those values (sparkplug.py).
 """
 from __future__ import annotations
 
@@ -32,17 +34,20 @@ from gateway.platforms.base import BasePlatformAdapter, SendResult
 from gateway.platforms.event import MessageEvent, MessageType
 
 try:
-    from . import alarms, mqtt_lite
+    from . import alarms, mqtt_lite, sparkplug
 except ImportError:   # loaded as a flat module (self-test)
     import alarms  # type: ignore[no-redef]
     import mqtt_lite  # type: ignore[no-redef]
+    import sparkplug  # type: ignore[no-redef]
 
 logger = logging.getLogger(__name__)
 
 NAME = "alarms"
 SENDER = "plant"
 DEFAULTS = {"host": "127.0.0.1", "port": 1883, "cred_file": "", "watches": [], "state_file": "",
-            "cooldown_s": 1800, "max_per_hour": 6, "ntfy_url": "", "ntfy_topic": "", "reply_dir": ""}
+            "cooldown_s": 1800, "max_per_hour": 6, "ntfy_url": "", "ntfy_topic": "", "reply_dir": "",
+            "sparkplug": None}
+SPARKPLUG_WATCH = "sparkplug/+/+"   # the Gate's filter for the events the Sparkplug tracker makes
 NTFY_CAP = 4000
 RECONNECT_BACKOFF = [2, 5, 10, 30, 60, 300]
 
@@ -52,7 +57,10 @@ def _extra(config) -> Dict[str, Any]:
 
 
 def _filters(x: Dict[str, Any]) -> list:
-    return [str(w["filter"]) for w in x.get("watches") or []]
+    out = [str(w["filter"]) for w in x.get("watches") or []]
+    if x.get("sparkplug"):
+        out.append(str(x["sparkplug"]["filter"]))
+    return out
 
 
 class AlarmsAdapter(BasePlatformAdapter):
@@ -62,8 +70,12 @@ class AlarmsAdapter(BasePlatformAdapter):
         super().__init__(config=config, platform=Platform(NAME))
         x = _extra(config)
         self.x = x
+        sp = x.get("sparkplug") or None
+        self.tracker = sparkplug.Tracker(str(sp.get("metric", "state_code")), tuple(sp.get("active", [2])),
+                                         str(sp.get("alarm", "FAULT"))) if sp else None
+        watches = list(x["watches"]) + ([{"filter": SPARKPLUG_WATCH}] if sp else [])
         self.gate = alarms.Gate(Path(os.path.expanduser(str(x["state_file"]))), float(x["cooldown_s"]),
-                                int(x["max_per_hour"]), list(x["watches"]))
+                                int(x["max_per_hour"]), watches)
         self.reply_dir = Path(os.path.expanduser(str(x["reply_dir"] or "~/pilot-logs/operator/alarms")))
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._thread: Optional[threading.Thread] = None
@@ -120,6 +132,13 @@ class AlarmsAdapter(BasePlatformAdapter):
                     client.close()
 
     def _on_alarm(self, m: "mqtt_lite.Message") -> None:
+        if self.tracker is not None and m.topic.startswith("spBv1.0/"):
+            for topic, payload in self.tracker.feed(m.topic, m.payload):
+                self._decide(mqtt_lite.Message(topic, payload, 0, False))
+            return
+        self._decide(m)
+
+    def _decide(self, m) -> None:
         for d in self.gate.decide(m.topic, m.payload, m.retain):
             level = logging.INFO if d["state"] != d["previous"] or d["start"] or d["skipped"] else logging.DEBUG
             logger.log(level, "[alarms] %s alarm=%s state=%s previous=%s start=%s skipped=%s", m.topic, d["alarm"],

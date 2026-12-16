@@ -81,7 +81,8 @@ PY
          SEARCH_MCP_PORT HERMES_WEB HERMES_EFFORT HERMES_NTFY_URL HERMES_NTFY_TOPIC TZ_NAME KIT_DIR \
          HERMES_SANDBOX HERMES_SANDBOX_IMAGE HERMES_SANDBOX_CPU HERMES_SANDBOX_MEMORY_MB \
          HERMES_ALARMS_HOST HERMES_ALARMS_PORT HERMES_ALARMS_CRED_FILE HERMES_ALARMS_FILTERS \
-         HERMES_ALARMS_COOLDOWN_S HERMES_ALARMS_MAX_PER_HOUR
+         HERMES_ALARMS_COOLDOWN_S HERMES_ALARMS_MAX_PER_HOUR HERMES_ALARMS_SPARKPLUG HERMES_ALARMS_SPARKPLUG_METRIC \
+         HERMES_ALARMS_SPARKPLUG_ACTIVE HERMES_ALARMS_SPARKPLUG_ALARM
   if [ -n "$HERMES_ALARMS_HOST" ]; then
     # The broker login is a file of two lines (user, password), mode 600. This checks it, never prints it.
     [ -s "$HERMES_ALARMS_CRED_FILE" ] || fail "no broker login in $HERMES_ALARMS_CRED_FILE: create it (two lines: user, password; chmod 600), then rerun"
@@ -95,7 +96,7 @@ PY
   if [ -n "$HERMES_NTFY_URL" ] && [ -n "$HERMES_NTFY_TOPIC" ]; then deliver="ntfy:$HERMES_NTFY_TOPIC"; fi
   for n in pilot-health pilot-daily-report; do H cron remove "$n" >/dev/null 2>&1 || true; done
   if [ "$HERMES_SELFCHECK" != 1 ]; then
-    ok "self-check off (HERMES_SELFCHECK=0): no scheduled jobs; plant alarms drive the operator${HERMES_ALARMS_HOST:+ (broker $HERMES_ALARMS_HOST:$HERMES_ALARMS_PORT, $HERMES_ALARMS_FILTERS)}"
+    ok "self-check off (HERMES_SELFCHECK=0): no scheduled jobs; plant alarms drive the operator${HERMES_ALARMS_HOST:+ (broker $HERMES_ALARMS_HOST:$HERMES_ALARMS_PORT, ${HERMES_ALARMS_FILTERS}${HERMES_ALARMS_SPARKPLUG:+ sparkplug $HERMES_ALARMS_SPARKPLUG})}"
     return 0
   fi
   H cron create "every $HERMES_HEALTH_EVERY" --no-agent --script pilot-health.py --deliver "$deliver" \

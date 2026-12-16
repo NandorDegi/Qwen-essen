@@ -88,6 +88,7 @@ def main(kit: Path, home: Path):
         sys.exit("hermes/render.py: Hermes needs a model window of at least 64,000 tokens")
     sandbox = env("HERMES_SANDBOX", "docker") == "docker"
     alarms_on = bool(env("HERMES_ALARMS_HOST", ""))
+    spb = env("HERMES_ALARMS_SPARKPLUG", "")
     toolsets = ["file"] + (["terminal", "todo"] if sandbox else []) + (["web"] if web else []) \
         + ["skills", "clarify", "session_search"]
     plugins = ["pilot-policy"] + (["pilot-web"] if web else []) + (["pilot-alarms"] if alarms_on else [])
@@ -158,7 +159,11 @@ def main(kit: Path, home: Path):
         platforms["alarms"] = {"enabled": True, "extra": {
             "host": env("HERMES_ALARMS_HOST"), "port": int(env("HERMES_ALARMS_PORT", "1883")),
             "cred_file": env("HERMES_ALARMS_CRED_FILE"),
-            "watches": [{"filter": f.strip()} for f in env("HERMES_ALARMS_FILTERS").split(",") if f.strip()],
+            "watches": [{"filter": f.strip()} for f in env("HERMES_ALARMS_FILTERS", "").split(",") if f.strip()],
+            # Sparkplug B: a device is in alarm while a metric has one of the given values (twin: state_code 2).
+            "sparkplug": ({"filter": spb, "metric": env("HERMES_ALARMS_SPARKPLUG_METRIC", "state_code"),
+                           "active": [int(v) for v in env("HERMES_ALARMS_SPARKPLUG_ACTIVE", "2").split(",") if v.strip()],
+                           "alarm": env("HERMES_ALARMS_SPARKPLUG_ALARM", "FAULT")} if spb else None),
             "state_file": f"{home}/alarms-state.json", "cooldown_s": int(env("HERMES_ALARMS_COOLDOWN_S", "1800")),
             "max_per_hour": int(env("HERMES_ALARMS_MAX_PER_HOUR", "6")),
             "ntfy_url": env("HERMES_NTFY_URL", ""), "ntfy_topic": env("HERMES_NTFY_TOPIC", ""),
