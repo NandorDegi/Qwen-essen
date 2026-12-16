@@ -43,7 +43,7 @@ ssh $SPARK 'cd ~/pilot-kit && phases/00-preflight.sh'
 | 45-search | SearXNG + mcp-searxng (Docker, 127.0.0.1:8888 and :8889); search health, MCP handshake, engine table | detached, in parallel with 10 | 2-5 min |
 | 50-opencode | installs the opencode config: provider, 6-7 agents, commands, Playwright and search MCP, KB rules | foreground | seconds |
 | 55-dsh | optional: dsh with the same model, roles, skills, MCP servers; web UI unit on 127.0.0.1:3080; headless check | foreground | 2-5 min |
-| 58-hermes | optional: Hermes, the headless operator: health checks, daily report, chat API on 127.0.0.1:8642; no shell, no write tools | foreground | 5-10 min |
+| 58-hermes | optional: Hermes, the headless operator: plant alarms on the broker start its investigations; terminal in one Docker sandbox; chat API on 127.0.0.1:8642 | foreground | 5-10 min |
 | 60-verify | opencode + subagents write and run programs in 4 languages; researcher answers with a cited URL; dsh and operator checks if installed | foreground | 5-15 min |
 
 Detached form (replace NN-name):
@@ -52,7 +52,9 @@ ssh $SPARK 'cd ~/pilot-kit && mkdir -p ~/pilot-logs && setsid nohup phases/NN-na
 ssh $SPARK 'tail -5 ~/pilot-logs/NN-name.log'
 ```
 Phases 10, 20, 40 and 45 are independent: start them together. Phase 30 needs 10 and 20.
-Phase 55 needs 40 and 30 (for its check). Phase 58 needs 30 (and 45 for its web tools). Phase 60
+Phase 55 needs 40 and 30 (for its check). Phase 58 needs 30 (and 45 for its web tools), and for the
+plant alarms a subscribe-only broker login in `~/.config/pilot/hermes/mqtt_alarms`, which the operator
+writes themselves. Phase 60
 needs 30, 40, 45 and 50. Run phase 55 only if the operator wants dsh, and phase 58 only if they want
 the 24/7 operator (`HERMES_ENABLED=1`); opencode stays the default.
 
@@ -90,7 +92,8 @@ the 24/7 operator (`HERMES_ENABLED=1`); opencode stays the default.
 | dsh web UI or the operator gone after logout or reboot | no lingering for the user | operator runs `sudo loginctl enable-linger <user>` once |
 | the operator answers "Provider said: ..." or names another server | a host-wide Hermes policy (`/etc/hermes`) or a wrong model setting | the unit sets `HERMES_MANAGED_DIR` to the operator's own empty directory; rerun phase 58 configure and start |
 | operator log: "SQLite ... WAL-reset corruption bug" | the SQLite of uv's Python 3.13 build | harmless: Hermes uses `journal_mode=DELETE` instead of WAL |
-| no operator report arrives | no ntfy server set, or the jobs are paused | reports stay local: `pilot-hermes cron runs`; `phases/58-hermes.sh status` |
+| no operator report arrives | no ntfy server set, wrong filter, or the broker login cannot subscribe | reports stay in `~/pilot-logs/operator/alarms`; check `HERMES_ALARMS_FILTERS`; `phases/58-hermes.sh alarm-test <topic>` |
+| phase 58 configure: "no broker login" | `~/.config/pilot/hermes/mqtt_alarms` is missing | ask the operator for a subscribe-only login; they write it there (two lines, mode 600); never handle the password yourself |
 
 ## When you are done
 Report to the operator: each phase's result, the decode speed from phase 30's test, the engine

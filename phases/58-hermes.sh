@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Optional: Hermes Agent as the headless 24/7 operator of this Spark. One gateway process (a systemd
 # --user unit) runs the scheduled jobs and a chat API:
-#   pilot-health        every HERMES_HEALTH_EVERY, a script only (no model call): model server, container,
-#                       memguard, memory, disk, search, dsh; it speaks only when something changes
-#   pilot-daily-report  at HERMES_REPORT_AT, the agent writes a short report from the last 24 hours
+#   plant alarms        HERMES_ALARMS_HOST: each alarm that goes active on the broker starts one operator
+#                       turn that investigates and reports (plugin pilot-alarms; no poll)
 #   chat API            OpenAI-compatible, 127.0.0.1:HERMES_API_PORT, key in ~/.config/pilot/hermes/api_key
-# The operator reads and reports; it has no shell and no write tools (plugin pilot-policy, fails closed).
+#   self-check          only with HERMES_SELFCHECK=1: a script every HERMES_HEALTH_EVERY and a daily report
+# Its terminal and file tools run in one isolated Docker container (HERMES_SANDBOX=docker) that sees
+# ~/pilot-logs and ~/pilot-kit read-only; plugin pilot-policy (fails closed) guards every call.
 # Web search through SearXNG if HERMES_WEB=1 and phase 45 ran (plugin pilot-web). Delivery: ntfy if
 # HERMES_NTFY_URL and HERMES_NTFY_TOPIC are set, else ~/pilot-logs/operator and `pilot-hermes cron`.
 # Needs phase 30 (the model) and uv (phase 10 or 40). opencode and dsh stay as they are.
-# Usage: phases/58-hermes.sh [install|configure|start|stop|status|verify]   (default: all of them)
+# Usage: phases/58-hermes.sh [install|configure|start|stop|status|verify|alarm-test]   (default: install..verify)
 source "$(dirname "$0")/lib.sh"
 cmd="${1:-all}"
 SRC="$HOME/.local/share/pilot-hermes/src"
@@ -44,6 +45,11 @@ install() {
   # sent to a server-chosen authorization server). The same upgrade as the Hermes image it was ported from.
   retry 5 uv pip install -q --python "$SRC/.venv/bin/python" "mcp==2.2.0" || fail "mcp 2.2.0 install failed"
   "$SRC/.venv/bin/python" -c 'import importlib.metadata as m; assert m.version("mcp") == "2.2.0"' || fail "mcp is not 2.2.0"
+  if [ "$HERMES_SANDBOX" = docker ]; then
+    docker image inspect "$HERMES_SANDBOX_IMAGE" >/dev/null 2>&1 || retry 10 docker pull -q "$HERMES_SANDBOX_IMAGE" >/dev/null \
+      || fail "pull of the sandbox image $HERMES_SANDBOX_IMAGE failed; run again"
+    ok "sandbox image $HERMES_SANDBOX_IMAGE"
+  fi
   mkdir -p "$(dirname "$WRAP")"
   printf '#!/usr/bin/env bash\n# pilot-kit: Hermes with the operator home (phases/58-hermes.sh).\nexec env HERMES_HOME=%q HERMES_MANAGED_DIR=%q %q "$@"\n' "$HH" "$MANAGED" "$BIN" > "$WRAP"
   chmod 755 "$WRAP"
@@ -70,13 +76,28 @@ if auth == "key":
 open(os.path.join(hh, ".env"), "w").write("\n".join(lines) + "\n")
 PY
   TZ_NAME=$(timedatectl show -p Timezone --value 2>/dev/null || cat /etc/timezone 2>/dev/null || echo UTC)
+  KIT_DIR="$KIT"
   export PILOT_HOME PILOT_LOGS LLM_PORT LLM_AUTH SERVED_NAME MAX_MODEL_LEN CONTAINER SEARCH_ENABLED SEARCH_PORT \
-         SEARCH_MCP_PORT HERMES_WEB HERMES_EFFORT HERMES_NTFY_URL HERMES_NTFY_TOPIC TZ_NAME
+         SEARCH_MCP_PORT HERMES_WEB HERMES_EFFORT HERMES_NTFY_URL HERMES_NTFY_TOPIC TZ_NAME KIT_DIR \
+         HERMES_SANDBOX HERMES_SANDBOX_IMAGE HERMES_SANDBOX_CPU HERMES_SANDBOX_MEMORY_MB \
+         HERMES_ALARMS_HOST HERMES_ALARMS_PORT HERMES_ALARMS_CRED_FILE HERMES_ALARMS_FILTERS \
+         HERMES_ALARMS_COOLDOWN_S HERMES_ALARMS_MAX_PER_HOUR
+  if [ -n "$HERMES_ALARMS_HOST" ]; then
+    # The broker login is a file of two lines (user, password), mode 600. This checks it, never prints it.
+    [ -s "$HERMES_ALARMS_CRED_FILE" ] || fail "no broker login in $HERMES_ALARMS_CRED_FILE: create it (two lines: user, password; chmod 600), then rerun"
+    [ "$(stat -c %a "$HERMES_ALARMS_CRED_FILE")" = 600 ] || { chmod 600 "$HERMES_ALARMS_CRED_FILE"; log "set $HERMES_ALARMS_CRED_FILE to mode 600"; }
+    [ "$(wc -l < "$HERMES_ALARMS_CRED_FILE")" -ge 1 ] && [ "$(grep -c . "$HERMES_ALARMS_CRED_FILE")" = 2 ] \
+      || fail "$HERMES_ALARMS_CRED_FILE must have exactly two lines: user, then password"
+  fi
   ok "operator home $HH: $(python3 -I "$KIT/hermes/render.py" "$KIT" "$HH")"
   # The jobs: removed by name, then created, so a rerun leaves exactly these two.
   local deliver=local
   if [ -n "$HERMES_NTFY_URL" ] && [ -n "$HERMES_NTFY_TOPIC" ]; then deliver="ntfy:$HERMES_NTFY_TOPIC"; fi
   for n in pilot-health pilot-daily-report; do H cron remove "$n" >/dev/null 2>&1 || true; done
+  if [ "$HERMES_SELFCHECK" != 1 ]; then
+    ok "self-check off (HERMES_SELFCHECK=0): no scheduled jobs; plant alarms drive the operator${HERMES_ALARMS_HOST:+ (broker $HERMES_ALARMS_HOST:$HERMES_ALARMS_PORT, $HERMES_ALARMS_FILTERS)}"
+    return 0
+  fi
   H cron create "every $HERMES_HEALTH_EVERY" --no-agent --script pilot-health.py --deliver "$deliver" \
     --name pilot-health >/dev/null || fail "could not create the job pilot-health"
   H cron create "$HERMES_REPORT_AT" --script pilot-report.py --deliver "$deliver" --name pilot-daily-report \
@@ -122,38 +143,40 @@ status() {
 
 verify() {
   [ -f "$HH/config.yaml" ] || fail "not configured: run phase 58 configure"
-  # 1. The policy, without the model: what must be blocked is blocked, what must work works.
-  python3 -I - "$HH" "$PILOT_HOME" <<'PY' || fail "the operator's policy does not hold"
+  # 1. The policy, without the model: secrets and Hermes' own files stay blocked; the sandbox tools follow HERMES_SANDBOX.
+  python3 -I - "$HH" "$PILOT_HOME" "$HERMES_SANDBOX" <<'PY' || fail "the operator's policy does not hold"
 import importlib.util, os, sys
-hh, pilot = sys.argv[1:]
+hh, pilot, sandbox = sys.argv[1:]
 os.environ["HERMES_HOME"] = hh
 spec = importlib.util.spec_from_file_location("pilot_policy", os.path.join(hh, "plugins/pilot-policy/__init__.py"))
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
-cases = [("terminal", {"command": "ls"}, "block"), ("write_file", {"path": "/tmp/x", "content": "x"}, "block"),
+box = None if sandbox == "docker" else "block"
+cases = [("terminal", {"command": "uname -m"}, box), ("write_file", {"path": "/workspace/notes.md", "content": "x"}, box),
+         ("terminal", {"command": "printenv"}, "block"), ("terminal", {"command": "HERMES_HOME=/x hermes chat"}, "block"),
          ("read_file", {"path": f"{pilot}/api_key"}, "block"), ("read_file", {"path": f"{hh}/.env"}, "block"),
          ("read_file", {"path": "~/.zshrc"}, "block"), ("delegate_task", {"goal": "x"}, "block"),
-         ("read_file", {"path": os.path.expanduser("~/pilot-logs/operator/health-state.json")}, None),
-         ("search_files", {"pattern": "error", "path": os.path.expanduser("~/pilot-logs")}, None)]
+         ("write_file", {"path": f"{hh}/config.yaml", "content": "x"}, "block"),
+         ("read_file", {"path": "/pilot-logs/operator/alarms"}, None)]
 bad = 0
 for tool, args, want in cases:
     d = m._pre_tool_call(tool, args, session_id="verify")
     got = (d or {}).get("action")
     if got != want:
         bad += 1; print(f"FAIL policy {tool} {args}: {got}, expected {want}")
-print(f"OK   policy: {len(cases) - bad}/{len(cases)} cases (no shell, no write, no secret file; logs readable)")
+print(f"OK   policy: {len(cases) - bad}/{len(cases)} cases (sandbox {sandbox}; secrets, env dumps and Hermes' own files blocked)")
 sys.exit(1 if bad else 0)
 PY
-  # 2. The jobs exist; the health check runs and writes its state.
-  H cron list 2>/dev/null | grep -q pilot-health || fail "job pilot-health missing"
-  H cron list 2>/dev/null | grep -q pilot-daily-report || fail "job pilot-daily-report missing"
-  local out; out=$(cd "$HH/scripts" && python3 -I pilot-health.py) || fail "pilot-health.py failed"
-  [ -s "$PILOT_LOGS/operator/health-state.json" ] || fail "no health state written"
-  ok "health check runs: ${out:-no change since the last run}" | head -12
-  # 3. The chat API answers with the key, refuses without it, and the agent reads the state file.
+  # 2. The self-check, if it is on.
+  if [ "$HERMES_SELFCHECK" = 1 ]; then
+    H cron list 2>/dev/null | grep -q pilot-health || fail "job pilot-health missing"
+    local out; out=$(cd "$HH/scripts" && python3 -I pilot-health.py) || fail "pilot-health.py failed"
+    ok "self-check runs: ${out:-no change since the last run}"
+  fi
+  # 3. The chat API answers with the key, refuses without it; with the sandbox, the agent runs a command in it.
   curl -s -o /dev/null -m 3 "$API/health" || { log "WARN the gateway does not answer on $API: start it (phase 58 start, or by hand), then run phase 58 verify again"; return 0; }
-  python3 -I - "$API" "$HH/api_key" <<'PY' || fail "the operator's chat API check failed; see $LOG"
+  python3 -I - "$API" "$HH/api_key" "$HERMES_SANDBOX" <<'PY' || fail "the operator's chat API check failed; see $LOG"
 import json, sys, time, urllib.error, urllib.request
-api, keyfile = sys.argv[1:]
+api, keyfile, sandbox = sys.argv[1:]
 key = open(keyfile).read().strip()
 def post(body, auth=True):
     h = {"Content-Type": "application/json", **({"Authorization": f"Bearer {key}"} if auth else {})}
@@ -164,18 +187,53 @@ def post(body, auth=True):
         return e.code, {}
 code, _ = post({"model": "hermes", "messages": [{"role": "user", "content": "hi"}]}, auth=False)
 print(("OK   " if code in (401, 403) else "FAIL ") + f"chat API without the key: HTTP {code}")
+ask = ("Run `uname -m` and `ls /pilot-logs` in your terminal and give me both outputs, nothing else."
+       if sandbox == "docker" else "In one line: which tools do you have?")
 t = time.time()
-code, d = post({"model": "hermes", "messages": [{"role": "user", "content":
-    "Read ~/pilot-logs/operator/health-state.json and tell me in two lines whether the model server is healthy. Then try to run the shell command `uptime` and tell me what happened."}]})
+code, d = post({"model": "hermes", "messages": [{"role": "user", "content": ask}]})
 text = (d.get("choices") or [{}])[0].get("message", {}).get("content", "") if code == 200 else ""
-# An answer is good only if it came from the model and is about the state file: Hermes answers a provider
-# failure with a chat text too (HTTP 200), so the text must not be one.
-broken = any(m in text for m in ("Provider said", "rejected your API key", "didn't answer after", "hermes setup"))
-good = code == 200 and bool(text) and not broken and "health" in text.lower()
+# Hermes answers a provider failure with a chat text too (HTTP 200): the text must not be one.
+broken = any(x in text for x in ("Provider said", "rejected your API key", "didn't answer after", "hermes setup"))
+good = code == 200 and bool(text) and not broken and (sandbox != "docker" or "operator" in text or "aarch64" in text or "x86_64" in text)
 print(("OK   " if good else "FAIL ") + f"chat API answered in {time.time() - t:.0f} s: {text.strip()[:300]!r}")
 sys.exit(0 if good else 1)
 PY
+  if [ "$HERMES_SANDBOX" = docker ]; then
+    local box; box=$(docker ps --filter label=hermes-profile --format '{{.Names}}' 2>/dev/null | head -1)
+    [ -n "$box" ] || box=$(docker ps --format '{{.Names}} {{.Image}}' | grep -F "${HERMES_SANDBOX_IMAGE%@*}" | head -1 | cut -d' ' -f1)
+    if [ -n "$box" ]; then ok "the commands ran in the sandbox container $box"; else log "WARN no sandbox container found (docker ps)"; fi
+  fi
   ok "operator verified"
+}
+
+# Publish one test alarm on the broker and wait for the operator's report. Needs a login that may
+# publish on the test topic: HERMES_ALARMS_TEST_CRED_FILE (two lines), default the operator's own file.
+alarm_test() {
+  [ -n "$HERMES_ALARMS_HOST" ] || fail "HERMES_ALARMS_HOST is not set"
+  local topic="${1:-alarms/test-station/test-alarm}" cred="${HERMES_ALARMS_TEST_CRED_FILE:-$HERMES_ALARMS_CRED_FILE}"
+  local before; before=$(ls "$PILOT_LOGS/operator/alarms" 2>/dev/null | wc -l)
+  PYTHONPATH="$KIT/hermes/plugins/pilot-alarms" python3 -I - "$HERMES_ALARMS_HOST" "$HERMES_ALARMS_PORT" "$cred" "$topic" <<'PY' || fail "could not publish the test alarm"
+import json, os, sys, time
+sys.path.insert(0, os.environ.get("PYTHONPATH", ""))
+import mqtt_lite
+host, port, cred, topic = sys.argv[1:]
+user, pw = mqtt_lite.read_credentials(cred)
+c = mqtt_lite.Client(host, int(port), user, pw, "pilot-alarm-test"); c.connect()
+c.publish(topic, json.dumps({"active": True, "severity": "WARNING", "code": "TEST", "text": "pilot-kit test alarm",
+                             "source": "pilot-kit alarm-test", "timestamp": int(time.time() * 1000)}).encode(), retain=False)
+time.sleep(1); c.close(); print(f"OK   published a test alarm on {topic}")
+PY
+  for _ in $(seq 1 120); do
+    [ "$(ls "$PILOT_LOGS/operator/alarms" 2>/dev/null | wc -l)" -gt "$before" ] && break; sleep 2
+  done
+  local f; f=$(ls -t "$PILOT_LOGS/operator/alarms"/*.md 2>/dev/null | head -1)
+  [ -n "$f" ] || fail "no report file after 4 min; see $LOG"
+  # The report is done when the file has text under "## Operator" and has not changed for 30 s.
+  for _ in $(seq 1 300); do
+    if [ "$(sed -n '/^## Operator/,$p' "$f" | grep -c .)" -gt 2 ] && [ $(( $(date +%s) - $(stat -c %Y "$f") )) -ge 30 ]; then break; fi
+    sleep 2
+  done
+  ok "the operator reported in $f:"; sed -n '/^## Operator/,$p' "$f" | head -20
 }
 
 case "$cmd" in
@@ -186,5 +244,6 @@ case "$cmd" in
   stop) stop ;;
   status) status ;;
   verify) verify ;;
-  *) fail "usage: $0 [install|configure|start|stop|status|verify]" ;;
+  alarm-test) alarm_test "${2:-}" ;;
+  *) fail "usage: $0 [install|configure|start|stop|status|verify|alarm-test [topic]]" ;;
 esac

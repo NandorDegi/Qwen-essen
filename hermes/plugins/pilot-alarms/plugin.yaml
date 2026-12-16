@@ -1,0 +1,3 @@
+name: pilot-alarms
+version: "1.0"
+description: "pilot-kit: plant alarms on an MQTT broker start operator turns (ported rde-sorba platform)"

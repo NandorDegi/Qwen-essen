@@ -51,12 +51,13 @@ preset is `lead`; run the `polyglot` skill, and open the subagent views. Same mo
 another harness.
 
 ## 8. The operator that never sleeps (optional, phase 58) — 3 min
-On the Spark: `pilot-hermes chat -q "How is this Spark doing? What happened since this morning?"`.
-The operator reads its own health records and answers with times and evidence. Then ask it to
-restart the model server: it cannot (no shell), and it tells you the exact command instead. Show
-`pilot-hermes cron list`: a health check every 10 minutes that costs no model time, and the daily
-report. Stop the model for a moment (`docker stop pilot-llm`) and wait for the next check: the
-operator reports the outage, and the recovery after `docker start pilot-llm`.
+Raise an alarm on the plant broker: a fault on a station of the simulator, or
+`phases/58-hermes.sh alarm-test alarms/factory-twin/Line2.REFLOW_OVEN/OVERTEMP`. Within a minute or
+two the operator, which nobody prompted, writes its report: what happened, the likely cause with its
+evidence, what to check, how urgent (`ls -t ~/pilot-logs/operator/alarms`, or on the phone with ntfy).
+Then ask it on the Spark: `pilot-hermes chat -q "What happened on Line 2 today?"`. Ask it to restart a
+machine: it cannot, and it says who should do what. Show that its terminal is a sandbox: it can run
+Python and install packages there, but it cannot see the host beyond two read-only folders.
 
 ## 9. "It is all local" — 1 min
 During any long step, unplug the network (or `nmcli networking off`). The agents keep working.

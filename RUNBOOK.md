@@ -106,11 +106,22 @@ ssh <spark> 'cd ~/pilot-kit && phases/58-hermes.sh'     # the Hermes operator (o
 ```
 
 Phase 58 installs Hermes Agent 0.21.5 from its release tag (the commit is checked) into
-`~/.local/share/pilot-hermes`, writes the operator's home in `~/.config/pilot/hermes`, registers two
-scheduled jobs and starts the user unit `pilot-hermes.service`. Optional settings in `config.env`:
-`HERMES_NTFY_URL` and `HERMES_NTFY_TOPIC` send alerts and reports to an ntfy server; empty, they stay
-in `~/pilot-logs/operator` and in `pilot-hermes cron runs`. `HERMES_WEB=0` takes web search away from
-the operator.
+`~/.local/share/pilot-hermes`, pulls the sandbox image, writes the operator's home in
+`~/.config/pilot/hermes` and starts the user unit `pilot-hermes.service`. Before you run it, for the
+plant alarms:
+
+1. Get a login on the plant broker that may **subscribe** to the alarm topics (no publish needed).
+2. On the Spark, write it to `~/.config/pilot/hermes/mqtt_alarms`: line 1 the user, line 2 the
+   password; `chmod 600`. Never paste it into a chat or a ticket.
+3. In `config.env`: `HERMES_ALARMS_HOST`, `HERMES_ALARMS_PORT` and `HERMES_ALARMS_FILTERS` (comma-
+   separated MQTT filters; the first `+` is the asset, the second the alarm, for example
+   `alarms/factory-twin/+/+` or `alarms/augur/#`).
+
+Optional: `HERMES_NTFY_URL` and `HERMES_NTFY_TOPIC` send the reports to an ntfy server; empty, they stay
+in `~/pilot-logs/operator/alarms`. `HERMES_WEB=0` takes web search away from the operator.
+`HERMES_SANDBOX=off` takes its terminal away (read only). Test the alarm path with
+`phases/58-hermes.sh alarm-test <topic>` (it needs a login that may publish on that topic:
+`HERMES_ALARMS_TEST_CRED_FILE`).
 
 ## 6. The sudo steps (one time, the operator runs them)
 
@@ -138,7 +149,7 @@ jobs, health check, chat API).
 - dsh web UI: `ssh -L 3080:127.0.0.1:3080 <spark>`, then open the login URL from
   `ssh <spark> "grep 'dsh web:' ~/pilot-logs/dsh-web.log | tail -1"` (the token changes at each
   start).
-- The operator: it reports by itself (see step 5). To ask it something, use its chat API on the
+- The operator: it reports each plant alarm by itself (see step 5). To ask it something, use its chat API on the
   Spark: `pilot-hermes chat -q "how is the model server?"`, or from the operator's PC through
   `ssh -L 8642:127.0.0.1:8642 <spark>` with the key in `~/.config/pilot/hermes/api_key` (an
   OpenAI-compatible endpoint, model name `hermes`).
@@ -154,7 +165,9 @@ jobs, health check, chat API).
 | Search engines that answer now | `cd ~/pilot-kit && phases/45-search.sh test` |
 | dsh web UI | `systemctl --user status pilot-dsh.service`; `systemctl --user restart pilot-dsh.service` |
 | Memory guard log | `tail ~/.config/pilot/memguard.log` |
-| Operator: state, jobs, last checks | `cd ~/pilot-kit && phases/58-hermes.sh status`; `pilot-hermes cron runs` |
+| Operator: state and reports | `cd ~/pilot-kit && phases/58-hermes.sh status`; `ls -t ~/pilot-logs/operator/alarms` |
+| Operator: test the alarm path | `cd ~/pilot-kit && phases/58-hermes.sh alarm-test alarms/test-station/test-alarm` |
+| Operator: its sandbox | `docker ps --filter ancestor=python:3.12-slim`; it keeps its state in `~/.config/pilot/hermes/sandboxes` |
 | Operator: restart, log | `systemctl --user restart pilot-hermes.service`; `tail ~/pilot-logs/hermes-gateway.log` |
 | Update a pin | change `config.env`, copy the kit (step 2), run that phase again |
 

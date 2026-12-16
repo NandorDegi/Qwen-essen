@@ -44,7 +44,7 @@ ssh <spark> 'cd ~/pilot-kit && phases/00-preflight.sh'
 | `45-search` | web search: SearXNG + its MCP server (Docker, 127.0.0.1 only); prints which engines answer | 2-5 min |
 | `50-opencode` | opencode configuration: provider, agents, commands, MCP servers (Playwright, search), KB rules | seconds |
 | `55-dsh` | optional: dsh with the same model, roles, skills and MCP servers; web UI as a systemd user service | 2-5 min |
-| `58-hermes` | optional: Hermes as the headless 24/7 operator: health checks every 10 min (no model call), a daily report, a chat API; no shell and no write tools | 5-10 min |
+| `58-hermes` | optional: Hermes as the headless 24/7 operator: each plant alarm on the broker starts an investigation and a report; a terminal in one isolated sandbox; a chat API | 5-10 min |
 | `60-verify` | opencode + parallel subagents write and run programs in 4 languages; a research question answered with a cited URL; dsh and operator checks if installed | 5-15 min |
 
 Configuration is `config.env` (from `config.env.example`): model revision, image digests, tool
@@ -97,28 +97,38 @@ results.
 ## The Hermes operator (optional)
 
 Phase 58 installs [Hermes Agent](https://gh.ali360.cloudns.ch/NousResearch/hermes-agent) 0.21.5 from its release tag
-(the commit is checked; MCP SDK raised to 2.2.0 for four advisories) and runs it headless as the
-Spark's operator: one gateway process, the systemd user unit `pilot-hermes.service`, on the same
-local Qwen4. It does three things:
+(the commit is checked; MCP SDK raised to 2.2.0 for four advisories) and runs it headless as the site's
+operator: one gateway process, the systemd user unit `pilot-hermes.service`, on the same local Qwen4.
 
-| Job | When | What |
-|---|---|---|
-| `pilot-health` | every 10 min (`HERMES_HEALTH_EVERY`) | a script, no model call: model server, its container, memguard, memory, disk, search, the dsh unit. It speaks only when something changes (a new problem, worse, or recovered) |
-| `pilot-daily-report` | 07:00 (`HERMES_REPORT_AT`) | the agent reads the last 24 hours and writes a report of at most 15 lines, with the commands to run for each problem |
-| chat API | always | OpenAI-compatible on `127.0.0.1:8642`, key in `~/.config/pilot/hermes/api_key`: ask it about the Spark's state |
+**Alarms drive it; it does not poll.** The plugin `pilot-alarms` (ported from the rde-agent-kit
+platform that turns plant alarms into agent turns) holds one MQTT subscription on the plant broker
+(`HERMES_ALARMS_HOST`, `HERMES_ALARMS_FILTERS`). When an alarm goes active, the operator gets it as a
+message, investigates on its own and writes a report of at most 12 lines: what happened, the likely
+cause with its evidence, what to check first, how urgent. It reads any JSON alarm with an `active`,
+`state` or `status` field, Augur alarms (`severity`) and Sorba alarm tags. One turn per activation, a
+cooldown per asset and alarm (`HERMES_ALARMS_COOLDOWN_S`), a cap per hour, and a state file, so a restart
+does not replay old alarms. Reports go to `~/pilot-logs/operator/alarms/` and to ntfy if
+`HERMES_NTFY_URL` and `HERMES_NTFY_TOPIC` are set. Its broker login only needs to subscribe; put it in
+`~/.config/pilot/hermes/mqtt_alarms` (two lines: user, password; mode 600). `phases/58-hermes.sh
+alarm-test [topic]` publishes a test alarm and waits for the report (with a login that may publish).
 
-Reports go to an ntfy server if `HERMES_NTFY_URL` and `HERMES_NTFY_TOPIC` are set; otherwise to
-`~/pilot-logs/operator` and `pilot-hermes cron runs`.
+**Its terminal runs in one isolated sandbox.** With `HERMES_SANDBOX=docker` (default) the operator's
+terminal and file tools run in one Docker container (`python:3.12-slim`, pinned) that every session
+shares: at most two users is the design. The container sees `~/pilot-logs` and `~/pilot-kit` read-only
+at `/pilot-logs` and `/pilot-kit`, and no other host folder; 2 CPUs, 4 GiB, its own network namespace.
+Inside it the operator may run commands and write files without prompts (Hermes' own prompts are off
+in this mode; nobody would answer them on an alarm). The policy plugin `pilot-policy` (fails closed)
+still refuses secret files, Hermes' own configuration, commands that print the environment, and
+delegation; a session that read outside content needs approval to send a message. `HERMES_SANDBOX=off`
+makes it read-only again.
 
-The operator reads and reports. It cannot act: it has `read_file`, `search_files`, and
-`web_search`/`web_extract` (on the Spark's SearXNG, `HERMES_WEB=1`), and no shell and no write tools.
-A policy plugin (`pilot-policy`) enforces that in every tool call and fails closed: an unknown tool,
-a secret file, Hermes' own configuration and a command that prints the environment are refused, and
-a session that read outside content needs approval for any effect. Its web tools run on the plugin
-`pilot-web`: search goes to SearXNG, a page read to mcp-searxng's reader, both on loopback; no vendor
-search and no public fallback. Memory, self-scheduling, lazy installs, telemetry and the update check
-are off. The unit points Hermes at an empty policy directory of its own (`HERMES_MANAGED_DIR`), so a
-host-wide Hermes policy left by another installation cannot redirect it.
+Its web tools run on the plugin `pilot-web`: search goes to SearXNG, a page read to mcp-searxng's
+reader, both on loopback; no vendor search and no public fallback. A chat API answers people:
+OpenAI-compatible on `127.0.0.1:8642`, key in `~/.config/pilot/hermes/api_key`, or `pilot-hermes chat -q`
+on the Spark. Memory, self-scheduling, lazy installs, telemetry and the update check are off. The unit
+points Hermes at an empty policy directory of its own (`HERMES_MANAGED_DIR`), so a host-wide Hermes
+policy left by another installation cannot redirect it. A self-check of the Spark (a script every 10
+minutes and a daily report) exists but is off (`HERMES_SELFCHECK=0`).
 
 Note: the SQLite in uv's Python 3.13 build (3.50.4) has the WAL-reset bug. Hermes sees that and uses
 `journal_mode=DELETE` instead of WAL (one warning per database in the log); this is safe.
@@ -176,5 +186,6 @@ knowledge base (with the Obsidian MCP server), and "it is all local".
   plugin reads the call arguments where dsh 0.2.x passes them (`exec.arguments`); dsh compacts a
   session at about 192,000 tokens with a summary of up to 32,768, without the tool-result pruner;
   opencode sends a reasoning effort; the `deep-research` skill for both harnesses; opencode 1.19.6.
-- **New:** the headless Hermes operator (phase 58).
+- **New:** the headless Hermes operator (phase 58): plant alarms start its turns, its terminal runs in one
+  isolated Docker sandbox, and it reports to files and ntfy.
 

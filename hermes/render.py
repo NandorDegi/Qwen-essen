@@ -8,6 +8,7 @@ Values come from the environment (phase 58 exports them from config.env). Writes
   .no-bundled-skills                Hermes seeds only its essential skill
   plugins/pilot-policy/             the tool policy (policy.json written here) - fails closed
   plugins/pilot-web/                web_search and web_extract on SearXNG (HERMES_WEB=1 and phase 45)
+  plugins/pilot-alarms/             plant alarms on an MQTT broker start operator turns (HERMES_ALARMS_HOST)
   scripts/pilot-health.py, pilot-report.py, pilot-ops.json   the scheduled checks and their settings
 Keys never go here: the model key and the API key are in HERMES_HOME/.env, which phase 58 writes.
 
@@ -85,8 +86,11 @@ def main(kit: Path, home: Path):
     window = int(env("MAX_MODEL_LEN"))
     if window < 64000:
         sys.exit("hermes/render.py: Hermes needs a model window of at least 64,000 tokens")
-    toolsets = ["file"] + (["web"] if web else []) + ["skills", "clarify", "session_search"]
-    plugins = ["pilot-policy"] + (["pilot-web"] if web else [])
+    sandbox = env("HERMES_SANDBOX", "docker") == "docker"
+    alarms_on = bool(env("HERMES_ALARMS_HOST", ""))
+    toolsets = ["file"] + (["terminal", "todo"] if sandbox else []) + (["web"] if web else []) \
+        + ["skills", "clarify", "session_search"]
+    plugins = ["pilot-policy"] + (["pilot-web"] if web else []) + (["pilot-alarms"] if alarms_on else [])
     aux = {t: {"provider": "custom", "base_url": base_url, "api_key": api_key, "model": model}
            for t in ["vision", "compression", "approval", "review", "mcp", "title_generation", "triage_specifier",
                      "profile_describer", "goal_judge", "monitor"]}
@@ -102,8 +106,11 @@ def main(kit: Path, home: Path):
         "platform_toolsets": {"api_server": toolsets},
         "mcp_servers": {},
         "tools": {"tool_search": {"enabled": "off"}, "connectors": {"enabled": False}},
-        "approvals": {"mode": "manual", "cron_mode": "deny", "single_query_mode": "deny", "unattended_mode": "deny",
-                      "deny": TERMINAL_DENY},
+        # Sandboxed: Hermes' own command prompts are off, because nobody answers them on an alarm and the
+        # commands run in the container (Hermes keeps the prompts on for any Docker sandbox with host mounts,
+        # even read-only ones). Its hard-line guards and the pilot-policy plugin still apply. Read only: manual.
+        "approvals": {"mode": "off" if sandbox else "manual", "cron_mode": "deny", "single_query_mode": "deny",
+                      "unattended_mode": "deny", "deny": TERMINAL_DENY},
         "hooks_auto_accept": False,
         "auth": {"adopt_external_logins": False},
         "security": {"redact_secrets": True, "allow_lazy_installs": False,
@@ -130,23 +137,52 @@ def main(kit: Path, home: Path):
         "plugins": {"hook_callback_timeout": 10, "enabled": plugins, "disabled": []},
         "context_file_max_chars": 65536,
     }
+    if sandbox:
+        # The terminal and the file tools run in ONE container for this profile (container_persistent:
+        # every session and both users share it). No host directory but the two read-only mounts; the
+        # network stays on, so the operator can reach the plant's broker and historian to diagnose.
+        config["terminal"] = {
+            "backend": "docker", "docker_image": env("HERMES_SANDBOX_IMAGE"), "container_persistent": True,
+            "container_cpu": int(env("HERMES_SANDBOX_CPU", "2")), "container_memory": int(env("HERMES_SANDBOX_MEMORY_MB", "4096")),
+            "container_disk": 20480, "docker_network": True, "docker_mount_cwd_to_workspace": False,
+            "docker_volumes": [f"{env('PILOT_LOGS')}:/pilot-logs:ro", f"{env('KIT_DIR')}:/pilot-kit:ro"],
+            "docker_forward_env": [], "docker_env": {}, "timeout": 180}
+    platforms = {}
     if env("HERMES_NTFY_URL", "") and env("HERMES_NTFY_TOPIC", ""):
         t = env("HERMES_NTFY_TOPIC")
-        config["platforms"] = {"ntfy": {"enabled": True, "extra": {"server": env("HERMES_NTFY_URL"), "topic": t,
-                                                                  "publish_topic": t, "markdown": True}}}
+        platforms["ntfy"] = {"enabled": True, "extra": {"server": env("HERMES_NTFY_URL"), "topic": t,
+                                                        "publish_topic": t, "markdown": True}}
+    if alarms_on:
+        # The trigger: plant alarms on an MQTT broker (no poll). The login file has two lines, user and
+        # password; the operator's broker user only needs to subscribe.
+        platforms["alarms"] = {"enabled": True, "extra": {
+            "host": env("HERMES_ALARMS_HOST"), "port": int(env("HERMES_ALARMS_PORT", "1883")),
+            "cred_file": env("HERMES_ALARMS_CRED_FILE"),
+            "watches": [{"filter": f.strip()} for f in env("HERMES_ALARMS_FILTERS").split(",") if f.strip()],
+            "state_file": f"{home}/alarms-state.json", "cooldown_s": int(env("HERMES_ALARMS_COOLDOWN_S", "1800")),
+            "max_per_hour": int(env("HERMES_ALARMS_MAX_PER_HOUR", "6")),
+            "ntfy_url": env("HERMES_NTFY_URL", ""), "ntfy_topic": env("HERMES_NTFY_TOPIC", ""),
+            "reply_dir": f"{env('PILOT_LOGS')}/operator/alarms", "allowed_users": ["plant"]},
+            # A home channel, so Hermes does not open each alarm chat with its "No home channel" notice.
+            "home_channel": {"platform": "alarms", "chat_id": "operator-reports", "name": "Operator reports"}}
+    if platforms:
+        config["platforms"] = platforms
     write(home / "config.yaml", "# Written by pilot-kit phases/58-hermes.sh (hermes/render.py). Edit the kit and rerun.\n"
           + json.dumps(config, indent=2) + "\n", 0o600)
     write(home / "SOUL.md", (kit / "hermes" / "SOUL.md").read_text())
     write(home / ".no-bundled-skills", "pilot-kit: only Hermes' essential skill\n")
 
     level = lambda on: "allow" if on else "deny"
+    # Relaxed when the sandbox is on (2026-12-16): the terminal and file writes run inside the operator's
+    # container, which sees no host directory but the read-only mounts. Without the sandbox: read only.
     tools = {"read_file": "allow", "search_files": "allow", "web_search": level(web), "web_extract": level(web),
-             "write_file": "deny", "patch": "deny", "terminal": "deny", "process_manage": "deny",
-             "delegate_task": "deny", "todo_list": "deny", "skill_manage": "ask",
+             "write_file": level(sandbox), "patch": level(sandbox), "terminal": level(sandbox),
+             "process_manage": level(sandbox), "todo_list": level(sandbox),
+             "delegate_task": "deny", "skill_manage": "ask",
              "clarify": "allow", "skills_list": "allow", "skill_view": "allow", "session_search": "allow",
              "tool_search": "allow", "tool_describe": "allow", "tool_call": "allow"}
     policy = {
-        "profile": "pilot-operator", "posture": "read-only", "tools": dict(sorted(tools.items())),
+        "profile": "pilot-operator", "posture": "sandboxed" if sandbox else "read-only", "tools": dict(sorted(tools.items())),
         "mcp": {}, "mcp_tools": {},
         "terminal_deny": TERMINAL_DENY, "remote_commands": ["ssh", "scp", "sftp", "rsync"], "remote_policy": "deny",
         "secret_paths": [f"{pilot_home}/api_key", f"{pilot_home}/env.sh", f"{pilot_home}/vllm.env",
@@ -156,10 +192,16 @@ def main(kit: Path, home: Path):
         "secret_path_res": SECRET_PATH_RES, "secret_allow_res": SECRET_ALLOW_RES, "env_dump_res": ENV_DUMP_RES,
         "protected_paths": [str(home), "~/pilot-kit", "~/.config/systemd/user", "~/.local/share/pilot-hermes",
                             "~/.config/opencode", "~/.dsh"],
+        # A session that read outside content needs approval to send a message. The terminal is not a
+        # sink here when it runs in the sandbox: what it can reach is the container and the network.
         "taint": {"sources": ["web_*", "read_file", "search_files", "mcp__*"],
-                  "sinks": ["terminal", "process_manage", "send_message"]},
+                  "sinks": ["send_message"] + ([] if sandbox else ["terminal", "process_manage"])},
     }
     copy_dir(kit / "hermes" / "plugins" / "pilot-policy", home / "plugins" / "pilot-policy")
+    if alarms_on:
+        copy_dir(kit / "hermes" / "plugins" / "pilot-alarms", home / "plugins" / "pilot-alarms")
+    elif (home / "plugins" / "pilot-alarms").exists():
+        shutil.rmtree(home / "plugins" / "pilot-alarms")
     write(home / "plugins" / "pilot-policy" / "policy.json", json.dumps(policy, indent=2) + "\n")
     if web:
         copy_dir(kit / "hermes" / "plugins" / "pilot-web", home / "plugins" / "pilot-web")
@@ -182,7 +224,8 @@ def main(kit: Path, home: Path):
         "state_dir": f"{env('PILOT_LOGS')}/operator",
         "mem_warn_gib": 8, "mem_crit_gib": 5, "disk_warn_pct": 85, "disk_crit_pct": 95}, indent=2) + "\n")
     print(f"toolsets {', '.join(toolsets)}; plugins {', '.join(plugins)}; web {'on' if web else 'off'}; "
-          f"effort {env('HERMES_EFFORT')}; delivery {'ntfy' if 'platforms' in config else 'local'}")
+          f"sandbox {'docker' if sandbox else 'off'}; alarms {'on' if alarms_on else 'off'}; effort {env('HERMES_EFFORT')}; "
+          f"delivery {'ntfy' if 'ntfy' in (config.get('platforms') or {}) else 'local'}")
 
 
 if __name__ == "__main__":
