@@ -133,6 +133,13 @@ def main(kit: Path, home: Path):
                       "unattended_mode": "deny", "deny": TERMINAL_DENY},
         "hooks_auto_accept": False,
         "auth": {"adopt_external_logins": False},
+        # A message that arrives while its chat is busy (a second sim question on the same asset, a person on the
+        # API) waits for the current turn: it must not redirect an alarm investigation. Hermes' default is interrupt.
+        "display": {"busy_input_mode": "queue", "busy_ack_detail": False},
+        # No first-touch tips or profile-building offer: nobody reads them on the sim panel or an alarm chat.
+        "onboarding": {"profile_build": "off",
+                       "seen": {"busy_input_prompt": True, "tool_progress_prompt": True,
+                                "openclaw_residue_cleanup": True, "profile_build_offered": True}},
         "security": {"redact_secrets": True, "allow_lazy_installs": False,
                      "allow_data_training_tiers_noninteractive": False, "protected_instruction_files": True,
                      "tirith_enabled": False},

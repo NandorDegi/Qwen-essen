@@ -79,6 +79,23 @@ STATE_NAMES = {0: "idle", 1: "running", 2: "FAULT", 3: "blocked", 4: "warmup", 5
 _ADAPTER: Optional["AlarmsAdapter"] = None   # the running adapter, for the tools (one gateway process)
 
 
+# The gateway's own notices (busy acknowledgements, drain notices) start with one of these marks, and its
+# one-time tips are a paragraph that starts with the bulb. They are not the operator's words, so they never go
+# to the sim's panel as a message (render.py also turns the tips off; this catches a fresh or migrated config).
+GATEWAY_NOTICE_MARKS = ("\u23f3 ", "\u26a1 Interrupting", "\u21aa Redirected", "\u23e9 Steered")
+TIP_MARK = "\U0001f4a1 First-time tip"
+
+
+def gateway_notice(content: str) -> bool:
+    return (content or "").lstrip().startswith(GATEWAY_NOTICE_MARKS)
+
+
+def strip_tips(content: str) -> str:
+    if TIP_MARK not in (content or ""):
+        return content
+    kept = [p for p in content.split("\n\n") if not p.lstrip().startswith(TIP_MARK)]
+    return "\n\n".join(kept).strip() or content
+
 def _extra(config) -> Dict[str, Any]:
     return {**DEFAULTS, **(getattr(config, "extra", None) or {})}
 
@@ -350,12 +367,14 @@ class AlarmsAdapter(BasePlatformAdapter):
         if self.prefix:
             with self._lock:
                 meta = dict(self._chats.get(chat_id) or {})
-            if (metadata or {}).get("_interim_send"):
-                # A mid-turn note ("let me check..."): presence, not a message on the sim's panel.
-                self._post("state", plant.state_payload(True, True, content), retain=True)
+            if (metadata or {}).get("_interim_send") or gateway_notice(content):
+                # A mid-turn note ("let me check...") or a gateway notice ("⏳ Queued for the next turn"):
+                # presence, not a message on the sim's panel.
+                self._post("state", plant.state_payload(True, True, strip_tips(content)), retain=True)
             else:
                 kind = meta.get("kind") or "status"
-                self._post("say", plant.say_payload(content, kind, meta.get("q") if kind == "reply" else None,
+                self._post("say", plant.say_payload(strip_tips(content), kind,
+                                                    meta.get("q") if kind == "reply" else None,
                                                     meta.get("asset"), meta.get("title") or ""))
         return SendResult(success=True, message_id=secrets.token_hex(6), error=None)
 

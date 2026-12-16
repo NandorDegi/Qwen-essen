@@ -281,6 +281,18 @@ if pa is not None:
         rep = [json.loads(p) for t, p, *_ in drain(b) if t.endswith("/say")]
         check("alarm: the report goes out as say kind report", rep and rep[-1]["kind"] == "report" and rep[-1]["in_reply_to"] is None, rep)
 
+        # gateway notices and one-time tips never reach the sim's panel as a message
+        notice = "↪ Redirected current run. I'll adjust using your correction.\n\n\U0001f4a1 First-time tip — I redirected the current run."
+        fut = asyncio.run_coroutine_threadsafe(b.send(aev.source.chat_id, notice), loop); fut.result(2)
+        out = drain(b)
+        says = [t for t, *_ in out if t.endswith("/say")]
+        states = [json.loads(p) for t, p, *_ in out if t.endswith("/state")]
+        check("gateway notice: goes to state, not say, and loses its tip",
+              not says and states and "First-time tip" not in (states[-1].get("topic") or ""), out)
+        fut = asyncio.run_coroutine_threadsafe(b.send(aev.source.chat_id, "Report text.\n\n\U0001f4a1 First-time tip — x"), loop); fut.result(2)
+        rep = [json.loads(p) for t, p, *_ in drain(b) if t.endswith("/say")]
+        check("tip: stripped from a real message", rep and rep[-1]["text"] == "Report text.", rep)
+
         # no prefix: nothing goes to the sim
         c = make("auto", td, prefix="")
         drain(c)
