@@ -1,7 +1,7 @@
 # Working on this machine
 
 You run on an NVIDIA DGX Spark (GB10, aarch64, 128 GB unified memory). Your model,
-Qwen3.8-Flash-Next, runs on this machine. Nothing you do leaves it unless a tool fetches the web.
+Qwen4-35B-A3B, runs on this machine. Nothing you do leaves it unless a tool fetches the web.
 Web search is this machine's own SearXNG (tool `searxng_web_search`); it asks several public search
 engines, so a query does leave the machine, but no search vendor account or key is used.
 
@@ -28,6 +28,11 @@ Never `pip install` into the system Python. Use `/tmp` freely for scratch files.
 - Long-running servers: start them in the background, write the log to a file, and stop them
   when you finish.
 - Reply briefly: what you did, the evidence (test output, a screenshot path, a URL), what is left.
+
+## Skills
+- `deep-research`: for a research question that needs many sources (a state of the art, a comparison,
+  "what is the latest on X"). It plans, searches wide, keeps an evidence ledger in a file, verifies each
+  claim and writes a cited report. Load it with the `skill` tool.
 
 ## Subagents
 | Agent | Use it for |

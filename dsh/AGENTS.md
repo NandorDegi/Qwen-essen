@@ -1,7 +1,7 @@
 # Working on this machine (dsh)
 
 You run on an NVIDIA DGX Spark (GB10, aarch64, 128 GB unified memory). Your model,
-Qwen3.8-Flash-Next, runs on this machine. Nothing you do leaves it unless a tool fetches the web.
+Qwen4-35B-A3B, runs on this machine. Nothing you do leaves it unless a tool fetches the web.
 Web search is this machine's own SearXNG (`searxng_web_search`, MCP server `searxng`): it asks
 several public search engines, so a query leaves the machine, but no search vendor key is used.
 
@@ -45,6 +45,8 @@ in one role directly.
 ## Skills
 `polyglot`, `scada-twin`, `ship`, `review` and `qa` are the demo procedures (the same as the
 opencode commands). Load one with the `skill` tool when the user names it.
+`deep-research` is for a research question that needs many sources: it plans, searches wide, keeps an
+evidence ledger in a file, verifies each claim and writes a cited report.
 
 ## Limits of this harness
 - dsh cannot allow one tool and deny another per role. `reviewer`, `researcher` and `browser-qa`

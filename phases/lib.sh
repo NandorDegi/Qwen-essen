@@ -21,6 +21,10 @@ if [ -n "${PILOT_OVERRIDES:-}" ]; then source "$PILOT_OVERRIDES"; fi
 : "${PLAYWRIGHT_HEADED:=0}" "${GOPLS_VERSION:=v0.24.0}" "${RUST_TOOLCHAIN:=stable}"
 : "${DSH_VERSION:=0.2.2-rc.1}" "${DSH_WEB_HOST:=127.0.0.1}" "${DSH_WEB_PORT:=3080}" "${DSH_SYSTEMD:=1}"
 : "${OPENCODE_MAX_OUTPUT:=65536}"
+# Hermes, the headless operator (phase 58).
+: "${HERMES_ENABLED:=1}" "${HERMES_REF:=v2026.9.24}" "${HERMES_COMMIT:=f97608f}" "${HERMES_PYTHON:=3.13}"
+: "${HERMES_API_PORT:=8642}" "${HERMES_EFFORT:=low}" "${HERMES_WEB:=1}" "${HERMES_HEALTH_EVERY:=10m}"
+: "${HERMES_REPORT_AT:=0 7 * * *}" "${HERMES_NTFY_URL:=}" "${HERMES_NTFY_TOPIC:=}" "${HERMES_SYSTEMD:=1}"
 # Web search (phase 45): SearXNG and its MCP server, both on 127.0.0.1 only. Images pinned by digest.
 : "${SEARCH_ENABLED:=1}" "${SEARCH_PORT:=8888}" "${SEARCH_MCP_PORT:=8889}"
 : "${SEARXNG_IMAGE:=searxng/searxng:2026.11.6-ac11e14c5@sha256:c750ee1d859b26d3aeae51c07f6a48c3a0bfbaa9195d71a18b258862d88c4c3c}"

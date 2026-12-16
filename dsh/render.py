@@ -18,9 +18,15 @@ import sys
 from pathlib import Path
 
 ROLES = ["lead", "coder", "tester", "reviewer", "browser-qa", "researcher"]
+# Compaction, as rde-agent-kit runs it (2026-11/12): a large-window session compacts at about 192,000
+# tokens, not near its full window (a 1M-token prompt is slow to prefill and dilutes the task), writes a
+# summary of up to 32,768 tokens with its own model, and keeps 24,576 tokens of headroom. No tool-result
+# pruner: it cut results the model still needed, and the compaction threshold does the job.
+COMPACT_AT = 192_000
 CHILDREN = [r for r in ROLES if r != "lead"]
 READ_ONLY = {"reviewer", "researcher", "browser-qa"}
 SKILLS = ["polyglot", "scada-twin", "ship", "review", "qa"]
+SKILL_DIRS = ["deep-research"]   # skills/<name>/SKILL.md, shared with opencode
 
 # The child plugins of the web app's `standard` preset (dsh 0.2.2), without the delegation group
 # and the plugin-manager tools. The lead adds the delegation group with a role allowlist.
@@ -52,18 +58,13 @@ COMMON = """\
   group: true
   isolate:
     compaction: true
-    toolResultPruner: true
   config:
     - id: compaction-basic
       name: '@deepseek-ai/dsh-compaction-basic'
+      config:
+@COMPACTION@
     - id: command-compact
       name: '@deepseek-ai/dsh-command-compact'
-    - id: tool-result-pruner
-      name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
-      config:
-        thresholdChars: 8192
-        headChars: 4096
-        tailChars: 1024
 - id: tool-ask-user
   name: '@deepseek-ai/dsh-tool-ask-user'
 - id: tool-todo
@@ -137,13 +138,20 @@ def indent(text, n):
     return "".join(pad + line if line.strip() else line for line in text.splitlines(True))
 
 
+def compaction() -> str:
+    window = int(env("MAX_MODEL_LEN"))
+    ratio = round(min(0.75, COMPACT_AT / window), 3)
+    policy = json.dumps([{"provider": "pilot", "model": env("SERVED_NAME"), "thresholdRatio": ratio, "maxTokens": 32768}])
+    return indent(f"maxTokens: 32768\nheadroomTokens: 24576\nretainTokens: 32768\nmodelPolicies: {policy}\n", 8).rstrip("\n")
+
+
 def preset(kit: Path, role: str, order: int) -> str:
     meta, body = split_md(kit / "opencode" / "agents" / f"{role}.md")
     prompt = (f"You are the `{role}` agent of a small team of coding agents on an NVIDIA DGX Spark, "
               f"powered by the {{{{model}}}} model, which runs on this machine.\n\n{body.strip()}\n"
               + (LEAD_NOTE if role == "lead" else CHILD_NOTE) + (RO_NOTE if role in READ_ONLY else "") + "\n")
     plugins = ("- id: persona\n  name: '@deepseek-ai/dsh-persona'\n  config:\n    prefix: |\n"
-               + indent(prompt, 6) + COMMON + (DELEGATION if role == "lead" else ""))
+               + indent(prompt, 6) + COMMON.replace("@COMPACTION@", compaction()) + (DELEGATION if role == "lead" else ""))
     return (f"    - id: preset-pilot-{role}\n"
             f"      name: '@deepseek-ai/dsh-agent-preset'\n"
             f"      config:\n"
@@ -205,7 +213,10 @@ def main(kit: Path, home: Path):
     write(home / "profiles" / "headless" / "package.json", package("headless", "@deepseek-ai/dsh-headless", plugin_dir))
     for name in SKILLS:
         write(home / "skills" / name / "SKILL.md", skill(kit, name))
-    print(f"{len(ROLES)} presets, {len(SKILLS)} skills, search {'on' if search_row else 'off'}")
+    for name in SKILL_DIRS:
+        write(home / "skills" / name / "SKILL.md", (kit / "skills" / name / "SKILL.md").read_text())
+    print(f"{len(ROLES)} presets, {len(SKILLS) + len(SKILL_DIRS)} skills, search {'on' if search_row else 'off'}, "
+          f"compaction at {round(min(0.75, COMPACT_AT / int(env('MAX_MODEL_LEN'))) * int(env('MAX_MODEL_LEN'))):,} tokens")
 
 
 if __name__ == "__main__":

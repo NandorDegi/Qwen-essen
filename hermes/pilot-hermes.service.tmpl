@@ -1,0 +1,26 @@
+# pilot-kit: the Hermes operator, headless. One gateway process runs the scheduled jobs (health check,
+# daily report) and the operator's chat API (OpenAI-compatible) on @API_HOST@:@API_PORT@.
+# Written by phases/58-hermes.sh from hermes/pilot-hermes.service.tmpl; edit the template and rerun.
+# The API key and the model key come from @HERMES_HOME@/.env (mode 600), never from this file.
+[Unit]
+Description=pilot-kit Hermes operator (headless gateway: scheduled checks and the chat API)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h
+Environment=HERMES_HOME=@HERMES_HOME@
+# An empty managed directory of its own: a host-wide Hermes policy (/etc/hermes) never applies here.
+Environment=HERMES_MANAGED_DIR=@MANAGED@
+Environment=API_SERVER_HOST=@API_HOST@
+Environment=API_SERVER_PORT=@API_PORT@
+Environment=TZ=@TZ@
+Environment=PATH=@PATH@
+ExecStart=@HERMES_BIN@ gateway run
+Restart=on-failure
+RestartSec=15
+StandardOutput=append:@LOG@
+StandardError=append:@LOG@
+
+[Install]
+WantedBy=default.target

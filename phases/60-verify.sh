@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end proof: opencode drives the local model, uses parallel subagents, writes code in four
 # languages and runs it; then the researcher answers a factual question through web search, with a
-# cited URL. Takes a few minutes. Output in ~/pilot-logs/60-verify.log and 60-research.log.
+# cited URL; then dsh and the Hermes operator if installed. Takes a few minutes. Output in ~/pilot-logs/60-verify.log and 60-research.log.
 source "$(dirname "$0")/lib.sh"
 command -v opencode >/dev/null || fail "opencode missing: run phase 40"
 "$KIT/phases/30-serve.sh" test
@@ -36,4 +36,6 @@ fi
 
 # dsh, if phase 55 installed it: the same checks through the second harness.
 if [ -f "$HOME/.dsh/.pilot-kit" ] && command -v dsh >/dev/null; then "$KIT/phases/55-dsh.sh" verify; fi
+# The Hermes operator, if phase 58 installed it: policy, jobs, health check, chat API.
+if [ -f "$PILOT_HOME/hermes/config.yaml" ]; then "$KIT/phases/58-hermes.sh" verify; fi
 ok "verify done"

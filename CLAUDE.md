@@ -1,9 +1,10 @@
 # Pilot kit: deploy a local coding agent on the DGX Spark
 
 You are Claude Code on the operator's PC. You have ssh access to the pilot DGX Spark (GB10). Your
-job is to make that Spark run **opencode with a local Qwen3.8-Flash-Next model**, fully kitted
+job is to make that Spark run **opencode with a local Qwen4-35B-A3B model**, fully kitted
 (subagents, language servers, a browser, self-hosted web search), and to prove it works. dsh, a
-second harness on the same model, is optional (phase 55). This kit (the directory this file is in) contains everything; you run it on the
+second harness on the same model, is optional (phase 55), and so is the headless Hermes operator
+that watches the Spark around the clock (phase 58). This kit (the directory this file is in) contains everything; you run it on the
 Spark over ssh. Work through the phases in order. Do not start a phase until the previous one
 printed only `OK` lines (a `WARN` needs a decision; a `FAIL` stops you).
 
@@ -14,7 +15,8 @@ printed only `OK` lines (a `WARN` needs a decision; a `FAIL` stops you).
 - Everything installs in the Spark user's home and in Docker. Do not use sudo unless a phase
   says one sudo step is needed; then show the operator the exact command and let them run it.
 - Never print, log or copy the API key (`~/.config/pilot/api_key` on the Spark), the SearXNG
-  secret (`~/.config/pilot/searxng-secret.env`) or any token.
+  secret (`~/.config/pilot/searxng-secret.env`), the operator's keys (`~/.config/pilot/hermes/api_key`
+  and `.env`) or any token.
 - The site's internet is unreliable. Every phase retries and is safe to run again. If a phase
   fails on the network, wait a minute and run it again; after three failures, report to the
   operator with the last 30 lines of its log.
@@ -34,14 +36,15 @@ ssh $SPARK 'cd ~/pilot-kit && phases/00-preflight.sh'
 | Phase | What | Run as | Time |
 |---|---|---|---|
 | 00-preflight | checks GPU, memory, disk, Docker, network; changes nothing | foreground | 1 min |
-| 10-model | downloads the 96 GiB checkpoint (resumable) and verifies every file size | detached | 1-3 h |
-| 20-image | pulls the pinned vLLM image (~25 GB) | detached, in parallel with 10 | 15-60 min |
-| 30-serve | starts the model server, waits for health, tests chat + a tool call | detached | 20-40 min first time |
+| 10-model | downloads the 57 GiB checkpoint (resumable) and verifies every file size | detached | 30-90 min |
+| 20-image | pulls the pinned vLLM image (~27 GB) | detached, in parallel with 10 | 15-60 min |
+| 30-serve | starts the model server, waits for health, tests chat, decode speed, an image and a tool call | detached | 3-10 min first time |
 | 40-toolchains | Node, TypeScript LSP, Python (uv, pyright), Go + gopls, Rust + rust-analyzer, opencode, Playwright MCP + Chromium | detached, in parallel with 10 | 10-20 min |
 | 45-search | SearXNG + mcp-searxng (Docker, 127.0.0.1:8888 and :8889); search health, MCP handshake, engine table | detached, in parallel with 10 | 2-5 min |
 | 50-opencode | installs the opencode config: provider, 6-7 agents, commands, Playwright and search MCP, KB rules | foreground | seconds |
 | 55-dsh | optional: dsh with the same model, roles, skills, MCP servers; web UI unit on 127.0.0.1:3080; headless check | foreground | 2-5 min |
-| 60-verify | opencode + subagents write and run programs in 4 languages; researcher answers with a cited URL; dsh check if installed | foreground | 5-15 min |
+| 58-hermes | optional: Hermes, the headless operator: health checks, daily report, chat API on 127.0.0.1:8642; no shell, no write tools | foreground | 5-10 min |
+| 60-verify | opencode + subagents write and run programs in 4 languages; researcher answers with a cited URL; dsh and operator checks if installed | foreground | 5-15 min |
 
 Detached form (replace NN-name):
 ```bash
@@ -49,20 +52,25 @@ ssh $SPARK 'cd ~/pilot-kit && mkdir -p ~/pilot-logs && setsid nohup phases/NN-na
 ssh $SPARK 'tail -5 ~/pilot-logs/NN-name.log'
 ```
 Phases 10, 20, 40 and 45 are independent: start them together. Phase 30 needs 10 and 20.
-Phase 55 needs 40 and 30 (for its check). Phase 60 needs 30, 40, 45 and 50.
-Run phase 55 only if the operator wants dsh; opencode stays the default.
+Phase 55 needs 40 and 30 (for its check). Phase 58 needs 30 (and 45 for its web tools). Phase 60
+needs 30, 40, 45 and 50. Run phase 55 only if the operator wants dsh, and phase 58 only if they want
+the 24/7 operator (`HERMES_ENABLED=1`); opencode stays the default.
 
 ## Before phase 30
 - Stop every other GPU or memory-heavy process on the Spark (`nvidia-smi`, `free -g`). vLLM needs
-  ~96 GiB of the 121: weights, a fixed 7 GiB K/V pool (`KV_BYTES`) and runtime. Measured on a GB10
-  (2026-10-30): lowest MemAvailable during boot 17 GiB, 25 GiB while serving. Without
-  `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` the boot-time weight repack fragments and
-  MemAvailable falls to 1-4 GiB whatever `GPU_MEM` says; do not remove it.
+  about 93 GiB of the 121: the FP8 weights (the n-gram table stays in the checkpoint files), a fixed
+  48 GiB FP8 K/V pool (`KV_BYTES`, about 4.2M tokens for 16 sessions) and the runtime. Measured on a
+  GB10 (2026-12-04): load in about 2.5 minutes, 15 GiB of the host available while serving. Keep
+  `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`: without it the load fragments the allocator.
 - `phases/memguard.sh` stops the container if MemAvailable falls below `GUARD_GIB` (4), so the model
   and not the desktop is what goes. Its log is `~/.config/pilot/memguard.log`. If it fires, lower
-  `KV_BYTES` (for example `5G`), rsync again, and rerun phase 30.
-- The first start compiles and autotunes kernels (about 10 min measured, allow 40; `VLLM_ENGINE_READY_TIMEOUT_S=3600`).
-  This is normal. Later restarts take a few minutes. The container restarts by itself after a
+  `KV_BYTES` (for example `32G`), rsync again, and rerun phase 30. While the model loads,
+  `phases/dropcache.py` drops the page cache of the checkpoint files (the cache and the GPU share one RAM).
+- Phase 30 mounts a patched copy of the model's `encoding_qwen4.py` (in `~/.config/pilot`): Qwen4
+  knows the efforts xhigh, high, low and off, and refuses medium, max, minimal and none with HTTP 400;
+  the copy maps them. The checkpoint itself stays as downloaded.
+- The image is upstream vLLM's Qwen4 build (not a release yet); it is CUDA 13.2 and runs on the GB10's
+  CUDA 13.0 driver through minor-version compatibility. The container restarts by itself after a
   reboot (`--restart unless-stopped`).
 
 ## Known problems and their fixes
@@ -70,7 +78,8 @@ Run phase 55 only if the operator wants dsh; opencode stays the default.
 |---|---|---|
 | download stops growing, no error | the hub's xet backend stalls | the kit sets `HF_HUB_DISABLE_XET=1`; kill the phase by pid, run it again (it resumes) |
 | `401` from the model | the client has no key | opencode reads `PILOT_LLM_KEY` from `~/.config/pilot/env.sh`; open a new shell |
-| tool call arrives as text with `<tool_call>` | wrong parser | the server must run `--tool-call-parser qwen3_xml` (it does in phase 30) |
+| tool call arrives as text | wrong parser | the server must run `--tool-call-parser qwen4 --reasoning-parser qwen4` (it does in phase 30) |
+| `400` "unsupported reasoning effort" | the encoder patch is not mounted, or the Rust frontend runs | rerun phase 30 (it patches `encoding_qwen4.py` and sets `VLLM_USE_RUST_FRONTEND=0`) |
 | opencode answers, but agents do not run tools | the model id in opencode.json does not match `--served-model-name` | rerun phase 50 |
 | Chromium fails to start in browser-qa | missing system libraries | phase 40 prints one `sudo npx playwright install-deps chromium` line for the operator |
 | container exits at load | out of memory, or memguard fired | read `~/.config/pilot/memguard.log`; stop other processes; lower `KV_BYTES` |
@@ -78,13 +87,18 @@ Run phase 55 only if the operator wants dsh; opencode stays the default.
 | `browser-qa` has no browser tools | Playwright MCP not on PATH, or a different Chromium revision | rerun phase 40, then 50 (the server is `playwright-mcp`) |
 | phase 45 prints `WARN` (fewer than 3 general engines) | public engines refuse this address (CAPTCHA, 429) | normal on some networks; search still works; run `phases/45-search.sh test` later |
 | dsh answers `MISSING_CREDENTIAL` | dsh was started without `PILOT_LLM_KEY` | start it from a shell that sourced `~/.config/pilot/env.sh`, or use the unit `pilot-dsh.service` |
-| dsh web UI gone after logout or reboot | no lingering for the user | operator runs `sudo loginctl enable-linger <user>` once |
+| dsh web UI or the operator gone after logout or reboot | no lingering for the user | operator runs `sudo loginctl enable-linger <user>` once |
+| the operator answers "Provider said: ..." or names another server | a host-wide Hermes policy (`/etc/hermes`) or a wrong model setting | the unit sets `HERMES_MANAGED_DIR` to the operator's own empty directory; rerun phase 58 configure and start |
+| operator log: "SQLite ... WAL-reset corruption bug" | the SQLite of uv's Python 3.13 build | harmless: Hermes uses `journal_mode=DELETE` instead of WAL |
+| no operator report arrives | no ntfy server set, or the jobs are paused | reports stay local: `pilot-hermes cron runs`; `phases/58-hermes.sh status` |
 
 ## When you are done
 Report to the operator: each phase's result, the decode speed from phase 30's test, the engine
 table from phase 45, the phase 60 result (and 55 if run), and anything that needed a decision.
 Then point them to `DEMOS.md`. For dsh, tell them the web UI address and the ssh tunnel
-(`ssh -L 3080:127.0.0.1:3080 <spark>`).
+(`ssh -L 3080:127.0.0.1:3080 <spark>`). For the operator, tell them where its reports go, the chat
+API (`ssh -L 8642:127.0.0.1:8642 <spark>`, key in `~/.config/pilot/hermes/api_key`, model `hermes`)
+and `pilot-hermes chat -q "..."` on the Spark.
 
 ## Optional: the Obsidian knowledge base
 If the operator gives you the URL (and token, if any) of the Obsidian MCP server on the PC next

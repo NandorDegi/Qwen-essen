@@ -42,12 +42,23 @@ version? Cite the pages." It searches through the Spark's own SearXNG, opens the
 docs (in the browser when a page needs JavaScript) and answers with URLs. Point out that no search
 vendor account or key is involved.
 
+For a bigger question, ask the lead to use the `deep-research` skill: it plans, keeps an evidence
+ledger in `research/`, verifies each claim and writes a cited report.
+
 ## 7. The same team in dsh (optional, phase 55) — 5 min
 Open the dsh web UI (`ssh -L 3080:127.0.0.1:3080 <spark>`, then http://127.0.0.1:3080). The default
 preset is `lead`; run the `polyglot` skill, and open the subagent views. Same model, same roles,
 another harness.
 
-## 8. "It is all local" — 1 min
+## 8. The operator that never sleeps (optional, phase 58) — 3 min
+On the Spark: `pilot-hermes chat -q "How is this Spark doing? What happened since this morning?"`.
+The operator reads its own health records and answers with times and evidence. Then ask it to
+restart the model server: it cannot (no shell), and it tells you the exact command instead. Show
+`pilot-hermes cron list`: a health check every 10 minutes that costs no model time, and the daily
+report. Stop the model for a moment (`docker stop pilot-llm`) and wait for the next check: the
+operator reports the outage, and the recovery after `docker start pilot-llm`.
+
+## 9. "It is all local" — 1 min
 During any long step, unplug the network (or `nmcli networking off`). The agents keep working.
 Only web search and web lookups stop.
 

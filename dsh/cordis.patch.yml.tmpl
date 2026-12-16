@@ -19,12 +19,12 @@
           backoff: {initialDelayMs: 2000, maxDelayMs: 60000, jitterRatio: 0.1}
         models:
           - id: @SERVED_NAME@
-            name: Qwen3.8-Flash-Next (FP4-Local, on this Spark)
+            name: Qwen4-35B-A3B (FP8, on this Spark)
             contextWindow: @MAX_MODEL_LEN@
             maxTokens: @MAX_OUTPUT@
             input: [text, image]
-            # The chat template knows low, medium and xhigh (phase 30 maps high to xhigh as well).
-            reasoningEfforts: {low: low, medium: medium, high: xhigh}
+            # Qwen4 knows low, high and xhigh; phase 30's encoder patch maps minimal, medium and max onto them.
+            reasoningEfforts: {minimal: minimal, low: low, medium: medium, high: high, max: max}
             compat:
               maxTokensField: max_tokens
               supportsDeveloperRole: false
@@ -34,7 +34,7 @@
   config:
     provider: pilot
     model: @SERVED_NAME@
-    reasoningEffort: medium
+    reasoningEffort: high
 
 - id: system-prompt
   config:

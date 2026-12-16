@@ -1,0 +1,189 @@
+"""Render the Hermes operator's home from the kit. Standard library only (no YAML module: JSON is YAML).
+
+  python3 -I hermes/render.py KIT HERMES_HOME
+
+Values come from the environment (phase 58 exports them from config.env). Writes, in HERMES_HOME:
+  config.yaml                       the profile: local model, tools, hardening, platforms
+  SOUL.md                           the operator's instructions
+  .no-bundled-skills                Hermes seeds only its essential skill
+  plugins/pilot-policy/             the tool policy (policy.json written here) - fails closed
+  plugins/pilot-web/                web_search and web_extract on SearXNG (HERMES_WEB=1 and phase 45)
+  scripts/pilot-health.py, pilot-report.py, pilot-ops.json   the scheduled checks and their settings
+Keys never go here: the model key and the API key are in HERMES_HOME/.env, which phase 58 writes.
+
+The hardening keys are the ones rde-agent-kit sets for its Hermes operator profile (ported by hand on
+2026-12-16): no memory, no curator, no self-scheduling, no lazy installs, no telemetry, no update check,
+no model catalogue, no free third-party web search, approvals manual and denied when headless.
+"""
+import json
+import os
+import shutil
+import sys
+from pathlib import Path
+
+
+def env(name, default=None):
+    v = os.environ.get(name, default)
+    if v is None:
+        sys.exit(f"hermes/render.py: {name} is not set")
+    return v
+
+
+def write(path: Path, text: str, mode=0o644):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text)
+    tmp.chmod(mode)
+    tmp.replace(path)
+
+
+def copy_dir(src: Path, dst: Path):
+    if dst.exists():
+        shutil.rmtree(dst)
+    shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+
+
+# Commands that print the environment or a resolved config (rde-agent-kit secrets_policy command_res).
+ENV_DUMP_RES = [
+    r"^\s*(?:/usr/bin/)?(?:env|printenv|set|export|declare|typeset)\s*$",
+    r"^\s*(?:/usr/bin/)?env(?:\s+(?:-0|--null|-i|--ignore-environment))+\s*$",
+    r"\bprintenv\b",
+    r"^\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)+(?:/usr/bin/)?env\s*$",
+    r"^\s*export\s+-p\b",
+    r"^\s*(?:declare|typeset)\s+-[a-zA-Z]*[xp]",
+    r"/proc/[^/\s]+/environ",
+    r"\bos\.environ\s*\)",
+    r"\bprocess\.env\s*\)",
+    r"\bopencode\s+debug\s+config\b",
+    r"\bdsh\b.*--dump-config\b",
+    r"\bhermes\b.*\bconfig\s+show\b",
+]
+_B = r"(?:^|(?<=[\s'\"`=:(<>|;&,/\[{]))"
+_E = r"(?=$|[\s'\"`):;,|&<>\]}])"
+_H = r"(?:~|\$HOME|\$\{HOME\}|/home/[^/\s'\"`]+|/root)"
+SECRET_PATH_RES = [
+    _B + r"[^/\s'\"`]*\.token" + _E,
+    _B + r"[^/\s'\"`]*\.key" + _E,
+    _B + r"\.env(?:\.[^/\s'\"`]*)?" + _E,
+    _B + r"[^/\s'\"`]*\.env" + _E,
+    _H + r"/\.(?:bashrc|zshrc|zshenv|profile|bash_profile|zprofile|netrc|git-credentials)" + _E,
+    _H + r"/\.ssh/(?:id_[^/\s'\"`]*|[^/\s'\"`]*\.pem)" + _E,
+    r"/proc/[^/\s'\"`]*/environ",
+]
+SECRET_ALLOW_RES = [_B + r"\.env\.(?:example|sample|template)" + _E]
+TERMINAL_DENY = ["*--safe-mode*", "*HERMES_SAFE_MODE*", "*HERMES_MANAGED_DIR*", "*HERMES_HOME=*",
+                 "*--ignore-user-config*", "*--ignore-rules*", "rm -rf /*", "rm -rf ~*", "*--no-verify*"]
+
+
+def main(kit: Path, home: Path):
+    pilot_home = env("PILOT_HOME")
+    web = env("HERMES_WEB", "0") == "1" and env("SEARCH_ENABLED", "0") == "1"
+    auth = env("LLM_AUTH") == "key"
+    base_url = f"http://127.0.0.1:{env('LLM_PORT')}/v1"
+    api_key = "${PILOT_LLM_KEY}" if auth else "none"
+    model = env("SERVED_NAME")
+    window = int(env("MAX_MODEL_LEN"))
+    if window < 64000:
+        sys.exit("hermes/render.py: Hermes needs a model window of at least 64,000 tokens")
+    toolsets = ["file"] + (["web"] if web else []) + ["skills", "clarify", "session_search"]
+    plugins = ["pilot-policy"] + (["pilot-web"] if web else [])
+    aux = {t: {"provider": "custom", "base_url": base_url, "api_key": api_key, "model": model}
+           for t in ["vision", "compression", "approval", "review", "mcp", "title_generation", "triage_specifier",
+                     "profile_describer", "goal_judge", "monitor"]}
+    config = {
+        "_config_version": 46,   # Hermes v0.21.5: stamped, so Hermes does not migrate (rewrite) this file
+        "model": {"provider": "custom", "base_url": base_url, "api_key": api_key, "default": model,
+                  "context_length": window},
+        "custom_providers": [{"name": "pilot", "base_url": base_url, "extra_body": {"max_tokens": 16384}}],
+        # Hermes reads the effort here, not under model: (unset, it sends "medium" on every request).
+        "agent": {"reasoning_effort": env("HERMES_EFFORT")},
+        "toolsets": toolsets,
+        # The API server ignores `toolsets`; without this a chat turn would get Hermes' full default set.
+        "platform_toolsets": {"api_server": toolsets},
+        "mcp_servers": {},
+        "tools": {"tool_search": {"enabled": "off"}, "connectors": {"enabled": False}},
+        "approvals": {"mode": "manual", "cron_mode": "deny", "single_query_mode": "deny", "unattended_mode": "deny",
+                      "deny": TERMINAL_DENY},
+        "hooks_auto_accept": False,
+        "auth": {"adopt_external_logins": False},
+        "security": {"redact_secrets": True, "allow_lazy_installs": False,
+                     "allow_data_training_tiers_noninteractive": False, "protected_instruction_files": True,
+                     "tirith_enabled": False},
+        "memory": {"memory_enabled": False, "user_profile_enabled": False},
+        "skills": {"write_approval": True, "guard_agent_created": True, "inline_shell": False, "creation_nudge_interval": 0},
+        "curator": {"enabled": False},
+        "cron": {"allow_agent_scheduling": False},
+        "delegation": {"max_spawn_depth": 1, "orchestrator_enabled": False, "subagent_auto_approve": False,
+                       "max_concurrent_children": 1, "child_timeout_seconds": 900,
+                       "provider": "custom", "base_url": base_url, "api_key": api_key, "model": model},
+        "auxiliary": aux,
+        "updates": {"check": False},
+        "telemetry": {"shared_metrics": {"enabled": False, "send": False}},
+        "nous": {"guest": False},
+        "model_catalog": {"enabled": False},
+        # Hermes refreshes https://models.dev every 4 h on its own; a loopback port with no listener refuses at once.
+        "models_dev": {"url": "http://127.0.0.1:9/api.json"},
+        "lsp": {"install_strategy": "manual"},
+        "web": ({"keyless_fallback": False, "backend": "pilot-web", "search_backend": "pilot-web", "extract_backend": "pilot-web"}
+                if web else {"keyless_fallback": False}),
+        "timezone": env("TZ_NAME", "UTC"),
+        "plugins": {"hook_callback_timeout": 10, "enabled": plugins, "disabled": []},
+        "context_file_max_chars": 65536,
+    }
+    if env("HERMES_NTFY_URL", "") and env("HERMES_NTFY_TOPIC", ""):
+        t = env("HERMES_NTFY_TOPIC")
+        config["platforms"] = {"ntfy": {"enabled": True, "extra": {"server": env("HERMES_NTFY_URL"), "topic": t,
+                                                                  "publish_topic": t, "markdown": True}}}
+    write(home / "config.yaml", "# Written by pilot-kit phases/58-hermes.sh (hermes/render.py). Edit the kit and rerun.\n"
+          + json.dumps(config, indent=2) + "\n", 0o600)
+    write(home / "SOUL.md", (kit / "hermes" / "SOUL.md").read_text())
+    write(home / ".no-bundled-skills", "pilot-kit: only Hermes' essential skill\n")
+
+    level = lambda on: "allow" if on else "deny"
+    tools = {"read_file": "allow", "search_files": "allow", "web_search": level(web), "web_extract": level(web),
+             "write_file": "deny", "patch": "deny", "terminal": "deny", "process_manage": "deny",
+             "delegate_task": "deny", "todo_list": "deny", "skill_manage": "ask",
+             "clarify": "allow", "skills_list": "allow", "skill_view": "allow", "session_search": "allow",
+             "tool_search": "allow", "tool_describe": "allow", "tool_call": "allow"}
+    policy = {
+        "profile": "pilot-operator", "posture": "read-only", "tools": dict(sorted(tools.items())),
+        "mcp": {}, "mcp_tools": {},
+        "terminal_deny": TERMINAL_DENY, "remote_commands": ["ssh", "scp", "sftp", "rsync"], "remote_policy": "deny",
+        "secret_paths": [f"{pilot_home}/api_key", f"{pilot_home}/env.sh", f"{pilot_home}/vllm.env",
+                         f"{pilot_home}/searxng-secret.env", f"{pilot_home}/obsidian_token", f"{home}/.env",
+                         f"{home}/auth.json", f"{home}/api_key", "~/.ssh", "~/.dsh/.credentials.yaml",
+                         "~/.local/share/opencode/auth.json", "~/.docker/config.json"],
+        "secret_path_res": SECRET_PATH_RES, "secret_allow_res": SECRET_ALLOW_RES, "env_dump_res": ENV_DUMP_RES,
+        "protected_paths": [str(home), "~/pilot-kit", "~/.config/systemd/user", "~/.local/share/pilot-hermes",
+                            "~/.config/opencode", "~/.dsh"],
+        "taint": {"sources": ["web_*", "read_file", "search_files", "mcp__*"],
+                  "sinks": ["terminal", "process_manage", "send_message"]},
+    }
+    copy_dir(kit / "hermes" / "plugins" / "pilot-policy", home / "plugins" / "pilot-policy")
+    write(home / "plugins" / "pilot-policy" / "policy.json", json.dumps(policy, indent=2) + "\n")
+    if web:
+        copy_dir(kit / "hermes" / "plugins" / "pilot-web", home / "plugins" / "pilot-web")
+        write(home / "plugins" / "pilot-web" / "config.json", json.dumps({
+            "_source": "pilot-kit phases/58-hermes.sh from config.env; rerun the phase, do not edit",
+            "searxng_url": f"http://127.0.0.1:{env('SEARCH_PORT')}",
+            "reader_url": f"http://127.0.0.1:{env('SEARCH_MCP_PORT')}/mcp", "reader_tool": "web_url_read"}, indent=2) + "\n")
+    elif (home / "plugins" / "pilot-web").exists():
+        shutil.rmtree(home / "plugins" / "pilot-web")
+
+    for name in ("pilot-health.py", "pilot-report.py"):
+        write(home / "scripts" / name, (kit / "hermes" / "scripts" / name).read_text(), 0o755)
+    dsh_unit = "pilot-dsh.service" if (Path.home() / ".config/systemd/user/pilot-dsh.service").exists() else ""
+    write(home / "scripts" / "pilot-ops.json", json.dumps({
+        "llm_url": f"http://127.0.0.1:{env('LLM_PORT')}", "served_name": model, "container": env("CONTAINER"),
+        "auth": "key" if auth else "none", "key_file": f"{pilot_home}/api_key",
+        "search": {"enabled": env("SEARCH_ENABLED", "0") == "1", "searxng": f"http://127.0.0.1:{env('SEARCH_PORT')}",
+                   "mcp": f"http://127.0.0.1:{env('SEARCH_MCP_PORT')}/mcp"},
+        "dsh_unit": dsh_unit, "memguard_log": f"{pilot_home}/memguard.log",
+        "state_dir": f"{env('PILOT_LOGS')}/operator",
+        "mem_warn_gib": 8, "mem_crit_gib": 5, "disk_warn_pct": 85, "disk_crit_pct": 95}, indent=2) + "\n")
+    print(f"toolsets {', '.join(toolsets)}; plugins {', '.join(plugins)}; web {'on' if web else 'off'}; "
+          f"effort {env('HERMES_EFFORT')}; delivery {'ntfy' if 'platforms' in config else 'local'}")
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]), Path(sys.argv[2]))

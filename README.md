@@ -1,10 +1,10 @@
 # Qwen on one DGX Spark: a local coding-agent kit
 
 A kit that turns one NVIDIA DGX Spark into a self-contained coding-agent workstation:
-**opencode** (default) or **dsh** (optional) driving **Qwen3.8-Flash-Next FP4-Local** (125B MoE,
-6B active, 262k context, vision, tool calls), served by vLLM on the Spark itself. A lead agent
-plans and dispatches parallel subagents; web search is self-hosted. No cloud model, no router, no
-vendor account.
+**opencode** (default) or **dsh** (optional) driving **Qwen4-35B-A3B** (FP8; 35B MoE, about 3B
+active, 1M context, vision, tool calls), served by vLLM on the Spark itself. A lead agent plans and
+dispatches parallel subagents; web search is self-hosted. An optional **Hermes** operator watches
+the Spark around the clock, headless, and reports. No cloud model, no router, no vendor account.
 
 It is built for a site that you do not control: one Spark, an unreliable internet connection, no
 other infrastructure. Every phase retries, can run again after a failure, and installs in the
@@ -14,10 +14,11 @@ user's home and in Docker (no sudo, except one optional step that the phase prin
 
 - NVIDIA DGX Spark (GB10, aarch64, 128 GB unified memory), DGX OS / Ubuntu, Docker with the NVIDIA
   runtime, the user in the `docker` group.
-- About 150 GB free in `$HOME` (96 GiB model, ~25 GB image, caches).
+- About 110 GB free in `$HOME` (57 GiB model, ~27 GB image, Hermes about 1 GB, caches).
 - Internet during the installation (Hugging Face, Docker Hub, npm, nodejs.org, go.dev,
   static.rust-lang.org, GitHub). After that, only web search and web fetches use it.
-- vLLM needs ~96 GiB of the 121 GiB: stop other GPU or memory-heavy work before phase 30.
+- vLLM needs about 93 GiB of the 121 GiB (measured on a GB10, 2026-12-04): stop other GPU or
+  memory-heavy work before phase 30.
 
 ## Deploy
 
@@ -36,23 +37,25 @@ ssh <spark> 'cd ~/pilot-kit && phases/00-preflight.sh'
 | Phase | What | Time |
 |---|---|---|
 | `00-preflight` | checks GPU, memory, disk, Docker, tools, network; changes nothing | 1 min |
-| `10-model` | downloads the 96 GiB checkpoint (resumable) and checks every file size | 1-3 h |
-| `20-image` | pulls the pinned vLLM image (~25 GB) | 15-60 min |
-| `30-serve` | starts the model server, waits for health, tests chat, decode speed and a tool call | 20-40 min the first time |
+| `10-model` | downloads the 57 GiB checkpoint (resumable) and checks every file size | 30-90 min |
+| `20-image` | pulls the pinned vLLM image (~27 GB) | 15-60 min |
+| `30-serve` | starts the model server, waits for health, tests chat, decode speed, an image and a tool call | 3-10 min the first time |
 | `40-toolchains` | Node, TypeScript LSP, Python (uv, pyright), Go + gopls, Rust + rust-analyzer, opencode, Playwright MCP + Chromium | 10-20 min |
 | `45-search` | web search: SearXNG + its MCP server (Docker, 127.0.0.1 only); prints which engines answer | 2-5 min |
 | `50-opencode` | opencode configuration: provider, agents, commands, MCP servers (Playwright, search), KB rules | seconds |
 | `55-dsh` | optional: dsh with the same model, roles, skills and MCP servers; web UI as a systemd user service | 2-5 min |
-| `60-verify` | opencode + parallel subagents write and run programs in 4 languages; a research question answered with a cited URL; dsh check if installed | 5-15 min |
+| `58-hermes` | optional: Hermes as the headless 24/7 operator: health checks every 10 min (no model call), a daily report, a chat API; no shell and no write tools | 5-10 min |
+| `60-verify` | opencode + parallel subagents write and run programs in 4 languages; a research question answered with a cited URL; dsh and operator checks if installed | 5-15 min |
 
 Configuration is `config.env` (from `config.env.example`): model revision, image digests, tool
 versions, ports. Site-specific changes can also go in `config.local.sh` (sourced after
 `config.env`; git ignores both). Keys are files in `~/.config/pilot/` (mode 600) and are never
-printed: `api_key` (the model server's key, made by phase 30) and `searxng-secret.env` (made by
-phase 45).
+printed: `api_key` (the model server's key, made by phase 30), `searxng-secret.env` (made by
+phase 45), and `hermes/api_key` with `hermes/.env` (the operator's keys, made by phase 58).
 
 Ports on the Spark (defaults): model API `LLM_PORT` on `LLM_BIND`; SearXNG `127.0.0.1:8888`;
-search MCP `127.0.0.1:8889/mcp`; dsh web UI `127.0.0.1:3080`.
+search MCP `127.0.0.1:8889/mcp`; dsh web UI `127.0.0.1:3080`; the operator's chat API
+`127.0.0.1:8642`.
 
 ## Use opencode (default)
 
@@ -91,6 +94,35 @@ results.
 - Limit: dsh cannot allow one tool and deny another per role, so `reviewer`, `researcher` and
   `browser-qa` are read-only by instruction only.
 
+## The Hermes operator (optional)
+
+Phase 58 installs [Hermes Agent](https://gh.ali360.cloudns.ch/NousResearch/hermes-agent) 0.21.5 from its release tag
+(the commit is checked; MCP SDK raised to 2.2.0 for four advisories) and runs it headless as the
+Spark's operator: one gateway process, the systemd user unit `pilot-hermes.service`, on the same
+local Qwen4. It does three things:
+
+| Job | When | What |
+|---|---|---|
+| `pilot-health` | every 10 min (`HERMES_HEALTH_EVERY`) | a script, no model call: model server, its container, memguard, memory, disk, search, the dsh unit. It speaks only when something changes (a new problem, worse, or recovered) |
+| `pilot-daily-report` | 07:00 (`HERMES_REPORT_AT`) | the agent reads the last 24 hours and writes a report of at most 15 lines, with the commands to run for each problem |
+| chat API | always | OpenAI-compatible on `127.0.0.1:8642`, key in `~/.config/pilot/hermes/api_key`: ask it about the Spark's state |
+
+Reports go to an ntfy server if `HERMES_NTFY_URL` and `HERMES_NTFY_TOPIC` are set; otherwise to
+`~/pilot-logs/operator` and `pilot-hermes cron runs`.
+
+The operator reads and reports. It cannot act: it has `read_file`, `search_files`, and
+`web_search`/`web_extract` (on the Spark's SearXNG, `HERMES_WEB=1`), and no shell and no write tools.
+A policy plugin (`pilot-policy`) enforces that in every tool call and fails closed: an unknown tool,
+a secret file, Hermes' own configuration and a command that prints the environment are refused, and
+a session that read outside content needs approval for any effect. Its web tools run on the plugin
+`pilot-web`: search goes to SearXNG, a page read to mcp-searxng's reader, both on loopback; no vendor
+search and no public fallback. Memory, self-scheduling, lazy installs, telemetry and the update check
+are off. The unit points Hermes at an empty policy directory of its own (`HERMES_MANAGED_DIR`), so a
+host-wide Hermes policy left by another installation cannot redirect it.
+
+Note: the SQLite in uv's Python 3.13 build (3.50.4) has the WAL-reset bug. Hermes sees that and uses
+`journal_mode=DELETE` instead of WAL (one warning per database in the log); this is safe.
+
 ## Web search
 
 `45-search` runs [SearXNG](https://github.com/searxng/searxng), a metasearch engine, and
@@ -126,7 +158,23 @@ knowledge base (with the Obsidian MCP server), and "it is all local".
 |---|---|
 | `CLAUDE.md` | the deployment procedure that Claude Code follows |
 | `phases/` | the phases, `lib.sh` (shared helpers), `memguard.sh` |
-| `opencode/` | `AGENTS.md`, agents, commands, `opencode.json.tmpl` |
+| `opencode/` | `AGENTS.md`, agents, commands, `opencode.json.tmpl`, the `pilot-secrets` plugin |
 | `dsh/` | dsh configuration templates, `render.py`, the `dsh-pilot-secrets` plugin, the systemd unit |
+| `hermes/` | the operator: `render.py`, `SOUL.md`, plugins `pilot-policy` and `pilot-web`, the check scripts, the systemd unit |
+| `skills/` | skills shared by opencode and dsh (`deep-research`) |
 | `search/` | SearXNG settings and `searchctl.py` (checks) |
 | `kb/` | rules and templates for an Obsidian knowledge base |
+
+## Changes of 2026-12-16
+
+- **Model:** Qwen4-35B-A3B FP8 replaces Qwen3.8-Flash-Next FP4-Local. Upstream vLLM's Qwen4 image for
+  arm64, pinned by digest; 1M context, 16 sessions, 48 GiB FP8 K/V pool, MTP; phase 30 patches the
+  encoder copy so that the effort names clients send (medium, max, minimal, none) map onto Qwen4's
+  levels. Half the download, about 51 tokens/s for one stream (measured 2026-12-16).
+- **Ported from rde-agent-kit by hand:** opencode gets secret hygiene (the `pilot-secrets` plugin, and
+  read and bash rules for key files, environment dumps and destructive commands); dsh's secrets
+  plugin reads the call arguments where dsh 0.2.x passes them (`exec.arguments`); dsh compacts a
+  session at about 192,000 tokens with a summary of up to 32,768, without the tool-result pruner;
+  opencode sends a reasoning effort; the `deep-research` skill for both harnesses; opencode 1.19.6.
+- **New:** the headless Hermes operator (phase 58).
+

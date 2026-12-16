@@ -1,0 +1,3 @@
+name: pilot-web
+version: "1.0"
+description: "pilot-kit: Hermes' web_search and web_extract on this Spark's SearXNG and page reader (loopback)"
