@@ -150,9 +150,9 @@ status() {
 verify() {
   [ -f "$HH/config.yaml" ] || fail "not configured: run phase 58 configure"
   # 1. The policy, without the model: secrets and Hermes' own files stay blocked; the sandbox tools follow HERMES_SANDBOX.
-  python3 -I - "$HH" "$PILOT_HOME" "$HERMES_SANDBOX" "${HERMES_ALARMS_HOST:+on}" "$HERMES_PLANT_COMMANDS" "$HERMES_PLANT_ALLOW" <<'PY' || fail "the operator's policy does not hold"
+  python3 -I - "$HH" "$PILOT_HOME" "$HERMES_SANDBOX" "${HERMES_ALARMS_HOST:+on}" "$HERMES_PLANT_COMMANDS" "$HERMES_PLANT_ALLOW" "$HERMES_OPS_MCP_URL" <<'PY' || fail "the operator's policy does not hold"
 import importlib.util, os, sys
-hh, pilot, sandbox, alarms, plant_mode, plant_allow = (sys.argv[1:] + [""] * 6)[:6]
+hh, pilot, sandbox, alarms, plant_mode, plant_allow, ops_mcp = (sys.argv[1:] + [""] * 7)[:7]
 os.environ["HERMES_HOME"] = hh
 spec = importlib.util.spec_from_file_location("pilot_policy", os.path.join(hh, "plugins/pilot-policy/__init__.py"))
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
@@ -171,6 +171,8 @@ if alarms == "on":   # the plant link: reads allowed; a command only within the 
                None if on and "reset" in allowed else "block"),
               ("plant_command", {"target": "Line1", "command": "new_material", "reason": "x" * 10},
                None if on and "new_material" in allowed else "block")]
+if ops_mcp:          # Hermes names the essen_ops tools mcp__essen_ops__<tool>; another server stays blocked
+    cases += [("mcp__essen_ops__list_work_orders", {}, None), ("mcp__other__x", {}, "block")]
 bad = 0
 for tool, args, want in cases:
     d = m._pre_tool_call(tool, args, session_id="verify")

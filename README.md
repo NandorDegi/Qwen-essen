@@ -124,7 +124,7 @@ back to the plant and to a digital twin (contract: essen-demo `docs/OPS-LAYER.md
 | tool | `plant_state` | the live Sparkplug values of a station, a line or the plant, each with its age and its nominal band (`HERMES_PLANT_RANGES`) |
 | tool | `plant_command` | one Sparkplug DCMD (station: reset, hold, release, enable, disable) or NCMD (line: rebirth); trigger, new_material and mode only if `HERMES_PLANT_ALLOW` names them |
 | tool | `plant_say` | an extra message on the twin's operator panel |
-| MCP | `essen-ops` (`HERMES_OPS_MCP_URL`) | the business systems: ERP, MES, QMS, CMMS, EMS, WMS; reads, and the work-order, nonconformance and order-hold writes |
+| MCP | `essen_ops` (`HERMES_OPS_MCP_URL`; tools `mcp__essen_ops__*`) | the business systems: ERP, MES, QMS, CMMS, EMS, WMS; reads, and the work-order, nonconformance and order-hold writes |
 
 `HERMES_PLANT_COMMANDS` decides what a command does: `off` refuses it, `propose` (the default, and the
 setting for a real plant) records it and tells a person but sends nothing, `auto` sends it (the Essen

@@ -121,7 +121,9 @@ def main(kit: Path, home: Path):
         # The alarms platform likewise (its default would be the composite hermes-alarms).
         "platform_toolsets": {"api_server": turn_toolsets, **({"alarms": turn_toolsets} if alarms_on else {})},
         # essen-ops (the Essen business systems: ERP, MES, QMS, CMMS, EMS, WMS) over streamable HTTP, if set.
-        "mcp_servers": ({"essen-ops": {"url": ops_mcp, "timeout": 120, "connect_timeout": 15,
+        # The key has no hyphen: Hermes names the tools mcp__<server>__<tool> with "-" made "_", and the policy
+        # plugin looks the server up by that name.
+        "mcp_servers": ({"essen_ops": {"url": ops_mcp, "timeout": 120, "connect_timeout": 15,
                                        "sampling": {"enabled": False}}} if ops_mcp else {}),
         "tools": {"tool_search": {"enabled": "off"}, "connectors": {"enabled": False}},
         # Sandboxed: Hermes' own command prompts are off, because nobody answers them on an alarm and the
@@ -216,7 +218,7 @@ def main(kit: Path, home: Path):
         tools.update({"plant_state": "allow", "plant_say": "allow", "plant_command": level(plant_mode != "off")})
     policy = {
         "profile": "pilot-operator", "posture": "sandboxed" if sandbox else "read-only", "tools": dict(sorted(tools.items())),
-        "mcp": ({"essen-ops": "allow"} if ops_mcp else {}), "mcp_tools": {},
+        "mcp": ({"essen_ops": "allow"} if ops_mcp else {}), "mcp_tools": {},
         "ot_write": ({"plant_command": {"mode": plant_mode, "allow": plant_allow}} if alarms_on else {}),
         "terminal_deny": TERMINAL_DENY, "remote_commands": ["ssh", "scp", "sftp", "rsync"], "remote_policy": "deny",
         "secret_paths": [f"{pilot_home}/api_key", f"{pilot_home}/env.sh", f"{pilot_home}/vllm.env",
