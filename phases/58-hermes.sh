@@ -191,9 +191,9 @@ PY
   fi
   # 3. The chat API answers with the key, refuses without it; with the sandbox, the agent runs a command in it.
   curl -s -o /dev/null -m 3 "$API/health" || { log "WARN the gateway does not answer on $API: start it (phase 58 start, or by hand), then run phase 58 verify again"; return 0; }
-  python3 -I - "$API" "$HH/api_key" "$HERMES_SANDBOX" <<'PY' || fail "the operator's chat API check failed; see $LOG"
+  python3 -I - "$API" "$HH/api_key" "$HERMES_SANDBOX" "$(uname -m)" <<'PY' || fail "the operator's chat API check failed; see $LOG"
 import json, sys, time, urllib.error, urllib.request
-api, keyfile, sandbox = sys.argv[1:]
+api, keyfile, sandbox, arch = sys.argv[1:]
 key = open(keyfile).read().strip()
 def post(body, auth=True):
     h = {"Content-Type": "application/json", **({"Authorization": f"Bearer {key}"} if auth else {})}
@@ -211,7 +211,9 @@ code, d = post({"model": "hermes", "messages": [{"role": "user", "content": ask}
 text = (d.get("choices") or [{}])[0].get("message", {}).get("content", "") if code == 200 else ""
 # Hermes answers a provider failure with a chat text too (HTTP 200): the text must not be one.
 broken = any(x in text for x in ("Provider said", "rejected your API key", "didn't answer after", "hermes setup"))
-good = code == 200 and bool(text) and not broken and (sandbox != "docker" or "operator" in text or "aarch64" in text or "x86_64" in text)
+# The sandbox runs on this host's architecture: the answer must name it and show the mounted operator folder
+# (2026-12-16 the model once answered x86_64 for an aarch64 container; "any architecture" let that pass).
+good = code == 200 and bool(text) and not broken and (sandbox != "docker" or (arch in text and "operator" in text))
 print(("OK   " if good else "FAIL ") + f"chat API answered in {time.time() - t:.0f} s: {text.strip()[:300]!r}")
 sys.exit(0 if good else 1)
 PY
