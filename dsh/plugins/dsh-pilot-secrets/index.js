@@ -16,7 +16,7 @@ const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const H = `(?:~|\\$HOME|\\$\\{HOME\\}|${esc(HOME)})`;
 // Files that hold a secret. A path in any argument, or in a command, that matches is refused.
 const SECRET_PATHS = [
-  [`${H}/\\.config/pilot/(?:api_key|env\\.sh|[^\\s'"]*\\.env|[^\\s'"]*_token|[^\\s'"]*_key)`, '~/.config/pilot secrets'],
+  [`${H}/\\.config/pilot/(?:api_key|env\\.sh|[^\\s'"]*\\.env|[^\\s'"]*_token|[^\\s'"]*_key|hermes/(?:\\.env|auth\\.json))`, '~/.config/pilot secrets'],
   [`${H}/\\.ssh/(?:id_[^\\s'"]*|[^\\s'"]*\\.pem)`, '~/.ssh keys'],
   [`${H}/\\.(?:bashrc|zshrc|zshenv|profile|bash_profile|zprofile|netrc|git-credentials)\\b`, 'shell rc and credential files'],
   [`${H}/\\.dsh/\\.(?:credentials\\.yaml|env)\\b`, 'dsh credentials'],
@@ -47,6 +47,7 @@ function knownValues() {
   const byValue = new Map();
   const add = (v, n) => { if (typeof v === 'string' && v.trim().length >= 8 && !byValue.has(v.trim())) byValue.set(v.trim(), n); };
   try { add(fs.readFileSync(`${HOME}/.config/pilot/api_key`, 'utf8'), 'PILOT_LLM_KEY'); } catch { /* no key file */ }
+  try { add(fs.readFileSync(`${HOME}/.config/pilot/hermes/api_key`, 'utf8'), 'HERMES_API_KEY'); } catch { /* no Hermes */ }
   for (const [n, v] of Object.entries(process.env)) if (/KEY|TOKEN|SECRET|PASSWORD/i.test(n)) add(v, n);
   return [...byValue.entries()].sort((a, b) => b[0].length - a[0].length);
 }
@@ -80,7 +81,8 @@ export function redact(text, values) {
 export function apply(ctx) {
   const values = knownValues();
   ctx.on('tools/pre-execute', async (exec, next) => {
-    const why = check(exec.name, exec.args ?? exec.input);
+    // dsh 0.2.x passes the call as exec.arguments (ToolExecution); args and input are older shapes.
+    const why = check(exec.name, exec.arguments ?? exec.args ?? exec.input);
     if (why) return { kind: 'deny', reason: `pilot-secrets: ${why}. Keys stay in their files; ask the operator.` };
     return next();
   }, { prepend: true });

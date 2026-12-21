@@ -1,0 +1,31 @@
+# zsh for the pilot Spark (phases/42-shell.sh). Installed as ~/.config/pilot/zshrc; ~/.zshrc sources it.
+# Edit the kit (shell/zshrc), not the copy: the phase overwrites it. Put your own lines in ~/.zshrc.
+# Nothing here runs in a non-interactive shell, so `ssh spark 'cmd'`, scp and rsync stay clean.
+[[ -o interactive ]] || return 0
+
+export PATH="$HOME/.local/bin:$PATH"
+
+HISTFILE="$HOME/.zsh_history"; HISTSIZE=50000; SAVEHIST=50000
+setopt APPEND_HISTORY SHARE_HISTORY EXTENDED_HISTORY HIST_IGNORE_DUPS HIST_IGNORE_SPACE HIST_REDUCE_BLANKS
+setopt AUTO_CD INTERACTIVE_COMMENTS NO_BEEP
+bindkey -e
+
+# -i: skip completion files in insecure directories instead of stopping to ask
+autoload -Uz compinit && compinit -i -d "${XDG_CACHE_HOME:-$HOME/.cache}/zcompdump-$ZSH_VERSION"
+zstyle ':completion:*' menu select
+zstyle ':completion:*' matcher-list 'm:{a-z}={A-Za-z}'
+
+if command -v eza >/dev/null; then
+  alias ls='eza --group-directories-first'
+  alias ll='eza -l --git --group-directories-first'
+  alias la='eza -la --git --group-directories-first'
+  alias tree='eza --tree'
+fi
+# fzf: Ctrl-R history, Ctrl-T files, Alt-C directories
+command -v fzf >/dev/null && source <(fzf --zsh)
+command -v starship >/dev/null && eval "$(starship init zsh)"
+
+# The machine at a glance, once per login on a terminal. PILOT_NO_FASTFETCH=1 turns it off.
+if [[ -o login && -t 1 && -z "${PILOT_NO_FASTFETCH:-}" ]] && command -v fastfetch >/dev/null; then
+  fastfetch
+fi

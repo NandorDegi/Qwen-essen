@@ -1,0 +1,36 @@
+# starship prompt for the pilot Spark (phases/42-shell.sh): two lines, a lime spark. Edit the kit, not ~/.config/starship.toml.
+# Use a two-line "step" layout
+format = """
+[╭─](bold #A3E635) $username$hostname$directory$git_branch
+[╰─](bold #A3E635)$character"""
+
+# The "Spark" character at the prompt line
+[character]
+success_symbol = "[ ⚡ ](bold #A3E635)" # Light, chilly lime green spark
+error_symbol = "[ ⚡ ](bold red)"      # Turns red if a command fails
+vimcmd_symbol = "[ ❮ ](bold #A3E635)"  # For Vim mode
+
+# Directory styling (Sleek and white for contrast)
+[directory]
+style = "bold white"
+format = "[$path]($style) "
+truncation_length = 3
+truncation_symbol = "…/"
+
+# Optional: Make the username look like a DGX server login
+[username]
+style_user = "bold #A3E635"
+style_root = "bold red"
+format = "[$user]($style) "
+show_always = false # Set to true if you always want to see your username
+
+# Optional: Server hostname
+[hostname]
+ssh_only = true
+format = "[at](white) [$hostname](bold #A3E635) [in](white) "
+
+# Git Branch (Subtle grey/white so it doesn't clash with the green)
+[git_branch]
+symbol = "🌱 "
+style = "bold #808080"
+format = "on [$symbol$branch]($style) "

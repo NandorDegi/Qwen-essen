@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Downloads the checkpoint (96 GiB). Resumable: run again after any interruption.
+# Downloads the checkpoint (57 GiB). Resumable: run again after any interruption.
 # Run detached: setsid nohup phases/10-model.sh > ~/pilot-logs/10-model.log 2>&1 < /dev/null &
 source "$(dirname "$0")/lib.sh"
 if ! hf version >/dev/null 2>&1; then

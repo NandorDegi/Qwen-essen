@@ -8,6 +8,7 @@ source "$(dirname "$0")/lib.sh"
 cmd="${1:-all}"
 export DSH_HOME="$HOME/.dsh" DSH_AGENTS_HOME="$HOME/.agents"
 UNIT=pilot-dsh.service; UNIT_FILE="$HOME/.config/systemd/user/$UNIT"
+PLUGINS="dsh-pilot-secrets dsh-pilot-postedit"   # the same list as PLUGINS in dsh/render.py
 WEB_URL="http://$DSH_WEB_HOST:$DSH_WEB_PORT"
 
 install() {
@@ -23,14 +24,16 @@ install() {
     cp -a "$DSH_HOME" "$DSH_HOME.bak-$(date +%Y%m%d%H%M%S)"; log "backed up existing $DSH_HOME"
   fi
   mkdir -p "$DSH_HOME/plugins" "$PILOT_LOGS/playwright" "$HOME/demo"
-  rm -rf "$DSH_HOME/plugins/dsh-pilot-secrets"; cp -r "$KIT/dsh/plugins/dsh-pilot-secrets" "$DSH_HOME/plugins/"
+  for pl in $PLUGINS; do rm -rf "$DSH_HOME/plugins/$pl"; cp -r "$KIT/dsh/plugins/$pl" "$DSH_HOME/plugins/"; done
   PLAYWRIGHT_MODE="--headless"; if [ "$PLAYWRIGHT_HEADED" = 1 ]; then PLAYWRIGHT_MODE="--isolated"; fi
-  export LLM_PORT SERVED_NAME MAX_MODEL_LEN MAX_SEQS PILOT_LOGS OPENCODE_MAX_OUTPUT SEARCH_ENABLED SEARCH_MCP_PORT PLAYWRIGHT_MODE
+  export LLM_PORT SERVED_NAME MAX_MODEL_LEN MAX_SEQS PILOT_LOGS OPENCODE_MAX_OUTPUT SEARCH_ENABLED SEARCH_MCP_PORT PLAYWRIGHT_MODE \
+         MODEL_LABEL DSH_EFFORTS
   ok "dsh config: $(python3 -I "$KIT/dsh/render.py" "$KIT" "$DSH_HOME")"
-  # The local plugin is linked into each profile, as `pnpm install` would do; no registry needed.
+  # The local plugins are linked into each profile, as `pnpm install` would do; no registry needed.
+  # A plugin that is copied but not linked does not load (rde-agent-kit, 2026-12-21).
   for p in web headless; do
     mkdir -p "$DSH_HOME/profiles/$p/node_modules"
-    ln -sfn "$DSH_HOME/plugins/dsh-pilot-secrets" "$DSH_HOME/profiles/$p/node_modules/dsh-pilot-secrets"
+    for pl in $PLUGINS; do ln -sfn "$DSH_HOME/plugins/$pl" "$DSH_HOME/profiles/$p/node_modules/$pl"; done
     [ -f "$DSH_HOME/profiles/$p/cordis.yml" ] || printf '# dsh profile root: the tree is composed from package.json bundles and cordis.patch.yml.\n[]\n' > "$DSH_HOME/profiles/$p/cordis.yml"
   done
   [ -f "$DSH_HOME/profiles/headless/cordis.patch.yml" ] || printf '[]\n' > "$DSH_HOME/profiles/headless/cordis.patch.yml"

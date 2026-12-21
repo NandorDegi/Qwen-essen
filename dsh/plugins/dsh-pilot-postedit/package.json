@@ -1,0 +1,11 @@
+{
+  "name": "dsh-pilot-postedit",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A syntax check after each file change in dsh on the pilot Spark: a Python, JavaScript, TypeScript, JSON, shell, Go or YAML file that does not parse adds one note to the tool result. It never blocks or edits a file. Ported from rde-agent-kit dsh-rde-postedit.",
+  "type": "module",
+  "main": "index.js",
+  "files": ["index.js", "cordis.patch.yml"],
+  "exports": { ".": "./index.js", "./package.json": "./package.json" },
+  "dsh": { "manifestVersion": 1, "bundle": { "patch": "./cordis.patch.yml" } }
+}

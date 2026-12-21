@@ -1,0 +1,3 @@
+name: pilot-policy
+version: "1.0"
+description: "pilot-kit: the operator's tool policy, enforced in pre_tool_call (fails closed)"

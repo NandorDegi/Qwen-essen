@@ -1,7 +1,7 @@
 # Working on this machine (dsh)
 
-You run on an NVIDIA DGX Spark (GB10, aarch64, 128 GB unified memory). Your model,
-Qwen3.8-Flash-Next, runs on this machine. Nothing you do leaves it unless a tool fetches the web.
+You run on an NVIDIA DGX Spark (GB10, aarch64, 128 GB unified memory). Your model runs on
+this machine (open weights, served by vLLM). Nothing you do leaves it unless a tool fetches the web.
 Web search is this machine's own SearXNG (`searxng_web_search`, MCP server `searxng`): it asks
 several public search engines, so a query leaves the machine, but no search vendor key is used.
 
@@ -14,7 +14,20 @@ Never `pip install` into the system Python. Use `/tmp` freely for scratch files.
 - Plan first for anything bigger than one file: a short numbered plan, then the work.
 - Split independent work and run it in parallel through subagents (several `subagent` calls in
   one message). Give each subagent a complete brief: goal, files it owns, interfaces it must keep,
-  how to verify. Two subagents never edit the same file.
+  how to verify, and what is ruled out (what you already tried or excluded, and why; `none` if nothing). Two subagents never edit the same file.
+- Make independent tool calls together in one message (reads, searches, `subagent` calls); do them one by
+  one only when a call needs the result of the one before.
+- With 3 or more steps, first write the acceptance criteria as todo items (the todo tool). Close an item
+  only with its evidence: the command and its result, a test, a screenshot.
+- A denied or refused tool call is a decision, not a failure. Do not get the same result with another
+  tool, a script, another path or a subagent. Say what was refused, and continue with the rest of the task.
+- After you delegate an item, do not also do it yourself. Do not state the result of a delegated item
+  before its report arrives.
+- Long commands (a build, a test suite, a server) run as background jobs: start them, continue with
+  other work, and read them with `job_output`; stop them with `job_kill`. Do not poll in a loop: a
+  finished job sends a notice.
+- dsh refuses an edit of a file that you did not read first, or that changed since you read it. Read it
+  again, then edit.
 - Prove every result: run it, test it, and for anything with a UI, have `browser-qa` look at it.
   "It should work" is not a result.
 - Use a fresh directory under `~/demo/` for new projects. Use `git init` and commit at each
@@ -45,6 +58,8 @@ in one role directly.
 ## Skills
 `polyglot`, `scada-twin`, `ship`, `review` and `qa` are the demo procedures (the same as the
 opencode commands). Load one with the `skill` tool when the user names it.
+`deep-research` is for a research question that needs many sources: it plans, searches wide, keeps an
+evidence ledger in a file, verifies each claim and writes a cited report.
 
 ## Limits of this harness
 - dsh cannot allow one tool and deny another per role. `reviewer`, `researcher` and `browser-qa`
