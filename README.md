@@ -19,6 +19,10 @@ It is built for a site that you do not control: one Spark, an unreliable interne
 other infrastructure. Every phase retries, can run again after a failure, and installs in the
 user's home and in Docker (no sudo, except one optional step that the phase prints).
 
+For the Essen demo (the digital twin, its broker and business systems, and this operator on the twin),
+the end-to-end install of the whole site is `docs/RUNBOOK-END-TO-END.md` in the `essen-demo` repository.
+The Essen settings of this kit are in `site/essen-smt/`.
+
 ## Hardware and software
 
 - NVIDIA DGX Spark (GB10, aarch64, 128 GB unified memory), DGX OS / Ubuntu, Docker with the NVIDIA
