@@ -233,7 +233,7 @@ def main(kit: Path, home: Path):
         "terminal_deny": TERMINAL_DENY, "remote_commands": ["ssh", "scp", "sftp", "rsync"], "remote_policy": "deny",
         "secret_paths": [f"{pilot_home}/api_key", f"{pilot_home}/env.sh", f"{pilot_home}/vllm.env",
                          f"{pilot_home}/searxng-secret.env", f"{pilot_home}/obsidian_token", f"{home}/.env",
-                         f"{home}/auth.json", f"{home}/api_key", "~/.ssh", "~/.dsh/.credentials.yaml",
+                         f"{home}/auth.json", f"{home}/api_key", f"{home}/mqtt_alarms", "~/.ssh", "~/.dsh/.credentials.yaml",
                          "~/.local/share/opencode/auth.json", "~/.docker/config.json"],
         "secret_path_res": SECRET_PATH_RES, "secret_allow_res": SECRET_ALLOW_RES, "env_dump_res": ENV_DUMP_RES,
         "protected_paths": [str(home), "~/pilot-kit", "~/.config/systemd/user", "~/.local/share/pilot-hermes",

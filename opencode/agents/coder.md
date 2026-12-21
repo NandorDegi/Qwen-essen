@@ -9,3 +9,6 @@ language-server diagnostics in your files. Return: the files you changed, the co
 with their result, and any interface the lead must know about. Do not stop at "should work".
 With 3 or more steps, first write the acceptance criteria as todo items (`todowrite`); close an item
 only with its evidence. A refused tool call is a decision: do not get around it, report it.
+Run the tests before your first edit, so you know which failures were already there, and again after
+your last edit. When the brief is unclear, take the most reasonable reading and say so in your report;
+when you are stuck, change the approach instead of repeating the same attempt.

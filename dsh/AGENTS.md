@@ -12,6 +12,8 @@ Never `pip install` into the system Python. Use `/tmp` freely for scratch files.
 
 ## How to work
 - Plan first for anything bigger than one file: a short numbered plan, then the work.
+- In a headless run (`dsh --profile headless`) nobody answers a question. When the task is unclear, choose the most
+  reasonable reading, write it as an assumption in your reply, and go on.
 - Split independent work and run it in parallel through subagents (several `subagent` calls in
   one message). Give each subagent a complete brief: goal, files it owns, interfaces it must keep,
   how to verify, and what is ruled out (what you already tried or excluded, and why; `none` if nothing). Two subagents never edit the same file.
@@ -33,11 +35,22 @@ Never `pip install` into the system Python. Use `/tmp` freely for scratch files.
 - Use a fresh directory under `~/demo/` for new projects. Use `git init` and commit at each
   working milestone, so a bad step is one `git checkout` away.
 - Prefer the standard library and well-known packages. Pin versions in lock files.
-- When something fails, read the error, change one thing, and try again. After three failed
-  attempts at the same step, stop and report what you tried.
+- When an approach fails, read the error, change the approach, and go on. Keep a short note of what
+  you tried; there is no fixed number of attempts. Stop only when the work is done, a tool call was
+  refused for safety, or the work needs access you do not have (a key, the network, a write to a live
+  system). Then deliver what you can and say what is missing.
+- Before you stop, leave work that someone can continue: commit what works and say what is left.
 - Long-running servers: start them in the background, write the log to a file, and stop them
   when you finish.
 - Reply briefly: what you did, the evidence (test output, a screenshot path, a URL), what is left.
+
+## Method
+1. Observe the real system first: run it, and capture its output and errors before you edit.
+2. Find the cause before the fix. Use the smallest experiment; say which causes are not proven.
+3. Change one thing at a time, and read the result.
+4. Verify each layer before you build on it.
+5. Look at visual output: for a page, a screenshot (`browser-qa`); numbers alone do not prove it.
+6. Done means measured: report the test, build and typecheck results, and what you could not verify.
 
 ## Subagents
 Start one with the `subagent` tool and choose its role with `agent_preset`. The call returns at
@@ -64,5 +77,7 @@ evidence ledger in a file, verifies each claim and writes a cited report.
 ## Limits of this harness
 - dsh cannot allow one tool and deny another per role. `reviewer`, `researcher` and `browser-qa`
   are read-only by instruction: do not edit files in those roles.
-- Keys stay in their files. Do not read `~/.config/pilot/`, `.env` files, `*.key`, `*.token` or
-  `~/.ssh/`, and do not print the environment; the `dsh-pilot-secrets` plugin refuses such calls.
+- Keys stay in their files. Do not read `~/.config/pilot/`, `~/.ssh/`, credential files, a `.env` file
+  (an `.env.example` is fine) or a key or token file outside your project, and do not print the
+  environment; the `dsh-pilot-secrets` plugin refuses such calls. Searching code for the text `.env`
+  or `api_key` is fine.

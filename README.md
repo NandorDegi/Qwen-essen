@@ -221,6 +221,23 @@ knowledge base (with the Obsidian MCP server), and "it is all local".
 | `search/` | SearXNG settings and `searchctl.py` (checks) |
 | `kb/` | rules and templates for an Obsidian knowledge base |
 
+## Changes of 2026-12-22
+
+Ported from rde-agent-kit decision D-133 (2026-12-21: agents run with fewer rules; only the safety rules stop them):
+- **Working rules (opencode, dsh, lead, coder):**
+  - The "stop after three failed attempts" rule is gone. An agent changes its approach and goes on.
+  - It stops only when the work is done, when a call was refused for safety, or when it needs access that it does not have. Then it says what is missing.
+  - A headless run assumes instead of asking, and writes the assumption in its reply.
+  - Before an agent stops, it commits what works and says what is left.
+  - The kit's six-line engineering method is added.
+  - The coder runs the tests before its first edit and after its last.
+- **Secret filters (opencode plugin, dsh plugin, Hermes policy):** they check real file operands only.
+  - Still refused: secret locations (`~/.config/pilot/` keys, `~/.ssh/` keys, rc files, credential files, `/proc/*/environ`) anywhere, `.env` files, and environment dumps.
+  - Now allowed: a search for the text `.env` or `api_key`, a sed script, a quoted mention, `.env.example`, and a key or token file inside the project folder (dsh, Hermes; opencode keeps its stricter `read` rules).
+  - Self-tests: `node dsh/tests/secrets-selftest.mjs` (dsh and opencode, 87 cases) and `hermes/tests/pilot-policy-selftest.py` (103 checks).
+- **Fixed:** the Hermes policy did not refuse reads of `~/.config/pilot/api_key` or the operator's own keys. Its secret paths were absolute, and `api_key` has no `.key` suffix. It refuses them now.
+- **Fixed:** the operator's broker login (`~/.config/pilot/hermes/mqtt_alarms`, and any `mqtt_*` test login) was not on the secret lists. It is on all four lists now: the dsh filter, the opencode filter, opencode's permission rules and the Hermes policy.
+
 ## Changes of 2026-12-21
 
 - **Model:** Mistral 5 Nano Preview (`mistralai/NemoChonk-Nano-95B-A7B-Preview`, revision `001e8a39`) replaces
