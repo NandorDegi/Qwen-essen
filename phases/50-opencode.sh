@@ -8,6 +8,9 @@ if [ -d "$OC" ] && [ ! -f "$OC/.pilot-kit" ]; then cp -a "$OC" "$OC.bak-$(date +
 mkdir -p "$OC/agents" "$OC/commands" "$OC/kb" "$OC/plugin" "$OC/skill" "$PILOT_LOGS/playwright" "$HOME/demo"
 cp "$KIT/opencode/AGENTS.md" "$OC/AGENTS.md"
 cp "$KIT/opencode/agents/"*.md "$OC/agents/"
+# Mistral 5 Nano: the publisher asks for temperature 1.0 (phase 30 sets it as the server default), so the
+# agents send no temperature of their own. The Qwen4 kit keeps the per-agent values.
+if [ "$MODEL_FAMILY" = nemochonk ]; then sed -i '/^temperature:/d' "$OC/agents/"*.md; fi
 cp "$KIT/opencode/commands/"*.md "$OC/commands/"
 # Secret hygiene (opencode loads every file in plugin/ at start) and the skills (skill/<name>/SKILL.md).
 cp "$KIT/opencode/plugin/"*.js "$OC/plugin/"
@@ -41,7 +44,8 @@ python3 - "$KIT/opencode/opencode.json.tmpl" "$OC/opencode.json" <<PY
 import json, sys
 s = open(sys.argv[1]).read()
 for k, v in {"@SERVED_NAME@": "$SERVED_NAME", "@LLM_PORT@": "$LLM_PORT", "@MAX_MODEL_LEN@": "$MAX_MODEL_LEN", "@MAX_OUTPUT@": "$OPENCODE_MAX_OUTPUT",
-             "@PILOT_LOGS@": "$PILOT_LOGS", "@PLAYWRIGHT_MODE@": "$mode"}.items():
+             "@PILOT_LOGS@": "$PILOT_LOGS", "@PLAYWRIGHT_MODE@": "$mode",
+             "@MODEL_LABEL@": "$MODEL_LABEL", "@REASONING_FIELD@": "$REASONING_FIELD"}.items():
     s = s.replace(k, v)
 s = s.replace("@OBSIDIAN_BLOCK@", '''$obsidian''').replace("@SEARCH_BLOCK@", '''$search''')
 json.loads(s)  # refuse to install a config that is not valid JSON

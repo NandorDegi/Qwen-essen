@@ -1,10 +1,19 @@
-# Qwen on one DGX Spark: a local coding-agent kit
+# A local coding-agent kit for one DGX Spark (Mistral 5 Nano)
 
 A kit that turns one NVIDIA DGX Spark into a self-contained coding-agent workstation:
-**opencode** (default) or **dsh** (optional) driving **Qwen4-35B-A3B** (FP8; 35B MoE, about 3B
-active, 1M context, vision, tool calls), served by vLLM on the Spark itself. A lead agent plans and
+**opencode** (default) or **dsh** (optional) driving **Mistral 5 Nano Preview** (NemoChonk-Nano-95B-A7B;
+95B MoE, 6.7B active, MXFP4, vision, reasoning, tool calls, 262,144-token window on the Spark), served by
+vLLM on the Spark itself with the publisher's recipe. The measured Qwen4-35B-A3B setup of 2026-12-16 stays
+one setting away (`MODEL_FAMILY=qwen4`, see `config.env.example`). A lead agent plans and
 dispatches parallel subagents; web search is self-hosted. An optional **Hermes** operator watches
 the Spark around the clock, headless, and reports. No cloud model, no router, no vendor account.
+
+> [!warning] Licence of Mistral 5 Nano
+> The Mistral 5 Ecosystem Open-Weight License needs a separate commercial agreement with Mistral for an
+> organisation with more than 1 billion USD revenue in 12 months, and for a model-as-a-service business.
+> Temporary internal testing, evaluation and benchmarking are exempt. Inside Accenture this kit is an
+> internal evaluation: do not show the model to people outside Accenture, or use it in production,
+> before that agreement exists. Qwen4-35B-A3B (Apache 2.0) has no such limit.
 
 It is built for a site that you do not control: one Spark, an unreliable internet connection, no
 other infrastructure. Every phase retries, can run again after a failure, and installs in the
@@ -14,11 +23,14 @@ user's home and in Docker (no sudo, except one optional step that the phase prin
 
 - NVIDIA DGX Spark (GB10, aarch64, 128 GB unified memory), DGX OS / Ubuntu, Docker with the NVIDIA
   runtime, the user in the `docker` group.
-- About 110 GB free in `$HOME` (57 GiB model, ~27 GB image, Hermes about 1 GB, caches).
+- About 110 GB free in `$HOME` (63 GB model, ~27 GB image, Hermes about 1 GB, caches).
 - Internet during the installation (Hugging Face, Docker Hub, npm, nodejs.org, go.dev,
   static.rust-lang.org, GitHub). After that, only web search and web fetches use it.
-- vLLM needs about 93 GiB of the 121 GiB (measured on a GB10, 2026-12-04): stop other GPU or
-  memory-heavy work before phase 30.
+- vLLM needs about 92 GiB of the 121 GiB at its peak (Mistral 5 Nano at 0.65, the publisher's DGX Spark
+  measurement; Qwen4 used about 93): stop other GPU or memory-heavy work before phase 30.
+- The publisher checked Mistral 5 Nano on a GB10 with driver R620. DGX OS ships R580: phase 30 then adds
+  `--moe-backend humming --mm-encoder-attn-backend TORCH_SDPA` (vLLM's Marlin MoE and vision kernels in
+  CUDA 13.2 need R595 or newer). Do not install a driver that the DGX OS channel does not ship.
 
 ## Deploy
 
@@ -28,7 +40,7 @@ With Claude Code on a PC that has ssh access to the Spark: open this directory a
 pilot kit". It follows `CLAUDE.md`. By hand:
 
 ```bash
-cp config.env.example config.env        # then fill in MODEL_REPO, MODEL_REVISION, VLLM_IMAGE, check the rest
+cp config.env.example config.env        # pinned, tested values; check the ports and the licence note
 rsync -a --delete ./ <spark>:~/pilot-kit/
 ssh <spark> 'cd ~/pilot-kit && phases/00-preflight.sh'
 # then phases 10..60 in order; see the table (10, 20, 40 and 45 can run at the same time)
@@ -37,10 +49,11 @@ ssh <spark> 'cd ~/pilot-kit && phases/00-preflight.sh'
 | Phase | What | Time |
 |---|---|---|
 | `00-preflight` | checks GPU, memory, disk, Docker, tools, network; changes nothing | 1 min |
-| `10-model` | downloads the 57 GiB checkpoint (resumable) and checks every file size | 30-90 min |
-| `20-image` | pulls the pinned vLLM image (~27 GB) | 15-60 min |
+| `10-model` | downloads the checkpoint (63 GB for Mistral 5 Nano; resumable) and checks every file size | 30-90 min |
+| `20-image` | pulls the pinned vLLM image (~27 GB), or loads a saved copy (`VLLM_IMAGE_TAR`); `save FILE` makes one | 15-60 min |
 | `30-serve` | starts the model server, waits for health, tests chat, decode speed, an image and a tool call | 3-10 min the first time |
 | `40-toolchains` | Node, TypeScript LSP, Python (uv, pyright), Go + gopls, Rust + rust-analyzer, opencode, Playwright MCP + Chromium | 10-20 min |
+| `42-shell` | optional: the lab's Spark shell: starship prompt, eza, fzf, fastfetch with the Accenture logo, btop with a green theme (pinned GitHub releases, no sudo); zsh and bash settings | 1-2 min |
 | `45-search` | web search: SearXNG + its MCP server (Docker, 127.0.0.1 only); prints which engines answer | 2-5 min |
 | `50-opencode` | opencode configuration: provider, agents, commands, MCP servers (Playwright, search), KB rules | seconds |
 | `55-dsh` | optional: dsh with the same model, roles, skills and MCP servers; web UI as a systemd user service | 2-5 min |
@@ -98,7 +111,7 @@ results.
 
 Phase 58 installs [Hermes Agent](https://gh.ali360.cloudns.ch/NousResearch/hermes-agent) 0.21.5 from its release tag
 (the commit is checked; MCP SDK raised to 2.2.0 for four advisories) and runs it headless as the site's
-operator: one gateway process, the systemd user unit `pilot-hermes.service`, on the same local Qwen4.
+operator: one gateway process, the systemd user unit `pilot-hermes.service`, on the same local model.
 
 **Alarms drive it; it does not poll.** The plugin `pilot-alarms` (ported from the rde-agent-kit
 platform that turns plant alarms into agent turns) holds one MQTT subscription on the plant broker
@@ -196,12 +209,50 @@ knowledge base (with the Obsidian MCP server), and "it is all local".
 | `CLAUDE.md` | the deployment procedure that Claude Code follows |
 | `phases/` | the phases, `lib.sh` (shared helpers), `memguard.sh` |
 | `opencode/` | `AGENTS.md`, agents, commands, `opencode.json.tmpl`, the `pilot-secrets` plugin |
-| `dsh/` | dsh configuration templates, `render.py`, the `dsh-pilot-secrets` plugin, the systemd unit |
+| `dsh/` | dsh configuration templates, `render.py`, the plugins `dsh-pilot-secrets` and `dsh-pilot-postedit`, `tests/postedit-selftest.mjs`, the systemd unit |
 | `hermes/` | the operator: `render.py`, `SOUL.md`, plugins `pilot-policy`, `pilot-web` and `pilot-alarms` (the plant link), the check scripts, `tests/pilot-alarms-selftest.py`, `tools/twin-ranges.py`, the systemd unit |
 | `site/essen-smt/` | the Essen twin's nominal ranges (`ranges.json`) and the Essen settings (`config.local.sh.example`) |
 | `skills/` | skills shared by opencode and dsh (`deep-research`) |
+| `shell/` | the workstation shell of phase 42: `zshrc`, `bashrc`, `starship.toml`, the fastfetch config and logo, the btop theme `spark` |
 | `search/` | SearXNG settings and `searchctl.py` (checks) |
 | `kb/` | rules and templates for an Obsidian knowledge base |
+
+## Changes of 2026-12-21
+
+- **Model:** Mistral 5 Nano Preview (`mistralai/NemoChonk-Nano-95B-A7B-Preview`, revision `001e8a39`) replaces
+  Qwen4-35B-A3B as the default, served with the publisher's vLLM recipe for DGX Spark (vLLM PR #75682):
+  - the upstream vLLM nightly `4e761c0` for arm64, the first with the model (PR #75326), pinned by digest;
+  - the Mistral tokenizer and config, the `mistral` tool and reasoning parsers, MTP 3;
+  - `--gpu-memory-utilization 0.65 --max-model-len 262144`;
+  - the publisher's sampling (temperature 1.0, top_p 1.0, min_p 0.005) as server defaults.
+
+  On an R580 driver, phase 30 adds the Humming MoE kernels and SDPA for the vision encoder. Docker Hub
+  deletes nightly tags after about two weeks: phase 20 can load a saved copy (`VLLM_IMAGE_TAR`, checked
+  against `VLLM_IMAGE_ID`), and `phases/20-image.sh save FILE` makes one.
+- **Model families:** `MODEL_FAMILY` (`nemochonk` or `qwen4`) selects the serve flags and what the
+  harnesses send:
+  - the model's name;
+  - the reasoning field that opencode reads (`reasoning` for Nano);
+  - dsh's effort map (Nano accepts only `low`, `high` and `max`);
+  - the effort of the quick checks;
+  - the effort of Hermes' auxiliary lanes.
+
+  For Nano, the opencode agents send no temperature of their own. A `config.env` without
+  `MODEL_FAMILY` keeps the Qwen4 behaviour. The prompts no longer name a model.
+- **Ported from rde-agent-kit (waves 1 and 2 of 2026-12-20):**
+  - dsh refuses an edit of a file that the agent did not read, or that changed since the read (`fs-observation-policy`);
+  - dsh notes a syntax error after each file change (plugin `dsh-pilot-postedit`, Python, JS/TS, JSON, shell, Go, YAML);
+  - background jobs wake an agent at most 5 times in a row;
+  - Hermes gets the current date and time on each turn (`pilot-policy`, `pre_llm_call`);
+  - the working rules for opencode and dsh: todo items with evidence for work of 3 or more steps; a refused call is a decision, not something to get around; no doing a delegated item yourself; a `Ruled out` line in each brief; independent calls in one message; background jobs instead of polling in dsh.
+- **Harness versions:** unchanged and equal to rde-agent-kit's pins: opencode 1.19.6, dsh 0.2.2-rc.1,
+  Hermes 0.21.5.
+- **New, optional:** phase 42, the lab's Spark shell. It installs:
+  - starship, eza, fzf, fastfetch and btop from their GitHub releases, pinned by version and SHA-256;
+  - kit-owned zsh and bash settings that print nothing in a non-interactive shell;
+  - the Accenture logo in fastfetch and a green btop theme.
+
+  zsh itself needs one optional sudo step if the OS lacks it.
 
 ## Changes of 2026-12-16
 

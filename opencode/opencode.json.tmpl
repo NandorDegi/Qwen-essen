@@ -17,14 +17,14 @@
       },
       "models": {
         "@SERVED_NAME@": {
-          "name": "Qwen4-35B-A3B (FP8, on this Spark)",
+          "name": "@MODEL_LABEL@",
           "options": { "reasoning_effort": "high" },
           "limit": { "context": @MAX_MODEL_LEN@, "output": @MAX_OUTPUT@ },
           "tool_call": true,
           "reasoning": true,
           "attachment": true,
           "modalities": { "input": ["text", "image"], "output": ["text"] },
-          "interleaved": { "field": "reasoning_content" }
+          "interleaved": { "field": "@REASONING_FIELD@" }
         }
       }
     }

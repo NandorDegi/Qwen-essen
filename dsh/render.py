@@ -8,7 +8,7 @@ opencode/commands/<name>.md. Writes:
   $DSH_HOME/cordis.patch.yml               provider, default model, limits, MCP servers (all profiles)
   $DSH_HOME/AGENTS.md                      working rules
   $DSH_HOME/profiles/web/cordis.patch.yml  one agent preset per role, default `lead`
-  $DSH_HOME/profiles/{web,headless}/package.json   bundles, including dsh-pilot-secrets
+  $DSH_HOME/profiles/{web,headless}/package.json   bundles, including dsh-pilot-secrets and dsh-pilot-postedit
   $DSH_HOME/skills/<name>/SKILL.md         the demo procedures
 """
 import json
@@ -39,6 +39,10 @@ COMMON = """\
   name: '@deepseek-ai/dsh-time-context'
 - id: tool-bash
   name: '@deepseek-ai/dsh-tool-bash'
+# Read before edit (rde-agent-kit 2026-12-20): an edit or overwrite of a file the agent has not read, or
+# that changed since the read, is refused with an instruction to read it again. dsh-base ships it off.
+- id: fs-observation-policy
+  name: '@deepseek-ai/dsh-fs-observation-policy'
 - id: tool-fs
   name: '@deepseek-ai/dsh-tool-fs'
   config:
@@ -49,6 +53,10 @@ COMMON = """\
     sampleOverCapGlobResults: false
 - id: tool-jobs
   name: '@deepseek-ai/dsh-tool-jobs'
+  config:
+    # rde-agent-kit 2026-12-20: at most 5 turns in a row opened by finished background jobs, so a
+    # job that starts the next job cannot wake the agent without end.
+    maxConsecutiveWakes: 5
 - id: skill-filesystem
   name: '@deepseek-ai/dsh-skill-filesystem'
 - id: tool-skill
@@ -170,11 +178,15 @@ def skill(kit: Path, name: str) -> str:
             f"{body.strip()}\n")
 
 
-def package(profile: str, app_bundle: str, plugin_dir: Path) -> str:
+# The kit's own dsh plugins, linked into every profile (phase 55 copies them to $DSH_HOME/plugins).
+PLUGINS = ["dsh-pilot-secrets", "dsh-pilot-postedit"]
+
+
+def package(profile: str, app_bundle: str, plugins_dir: Path) -> str:
     return json.dumps({
         "name": f"dsh-profile-{profile}", "private": True,
-        "dependencies": {"dsh-pilot-secrets": f"link:{plugin_dir}"},
-        "dsh": {"profile": {"bundles": ["@deepseek-ai/dsh-base", app_bundle, "dsh-pilot-secrets"]}},
+        "dependencies": {name: f"link:{plugins_dir / name}" for name in PLUGINS},
+        "dsh": {"profile": {"bundles": ["@deepseek-ai/dsh-base", app_bundle, *PLUGINS]}},
     }, indent=2) + "\n"
 
 
@@ -194,7 +206,7 @@ def main(kit: Path, home: Path):
                       f"        transport: streamable-http\n        url: http://127.0.0.1:{env('SEARCH_MCP_PORT')}/mcp\n"
                       f"        reconnect:\n          enabled: true\n")
     t = (kit / "dsh" / "cordis.patch.yml.tmpl").read_text()
-    for k in ["LLM_PORT", "SERVED_NAME", "MAX_MODEL_LEN", "MAX_SEQS", "PILOT_LOGS", "PLAYWRIGHT_MODE"]:
+    for k in ["LLM_PORT", "SERVED_NAME", "MAX_MODEL_LEN", "MAX_SEQS", "PILOT_LOGS", "PLAYWRIGHT_MODE", "MODEL_LABEL", "DSH_EFFORTS"]:
         t = t.replace(f"@{k}@", env(k))
     t = t.replace("@MAX_OUTPUT@", env("OPENCODE_MAX_OUTPUT")).replace("@SEARCH_ROW@\n", search_row)
     if "@" in re.sub(r"'@deepseek-ai/[^']+'", "", t):
@@ -208,9 +220,9 @@ def main(kit: Path, home: Path):
            + "".join(preset(kit, r, i) for i, r in enumerate(ROLES)))
     write(home / "profiles" / "web" / "cordis.patch.yml", web)
 
-    plugin_dir = home / "plugins" / "dsh-pilot-secrets"
-    write(home / "profiles" / "web" / "package.json", package("web", "@deepseek-ai/dsh-web-app", plugin_dir))
-    write(home / "profiles" / "headless" / "package.json", package("headless", "@deepseek-ai/dsh-headless", plugin_dir))
+    plugins_dir = home / "plugins"
+    write(home / "profiles" / "web" / "package.json", package("web", "@deepseek-ai/dsh-web-app", plugins_dir))
+    write(home / "profiles" / "headless" / "package.json", package("headless", "@deepseek-ai/dsh-headless", plugins_dir))
     for name in SKILLS:
         write(home / "skills" / name / "SKILL.md", skill(kit, name))
     for name in SKILL_DIRS:

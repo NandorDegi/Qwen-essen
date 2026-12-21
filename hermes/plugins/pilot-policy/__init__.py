@@ -131,6 +131,21 @@ def _block(msg: str) -> dict:
     return {"action": "block", "message": f"pilot-policy: {msg}"}
 
 
+def _pre_llm_call(**kwargs):
+    """A live clock on each turn (ported from rde-agent-kit rde-policy, kit 4f24cbe, 2026-12-20).
+
+    Hermes has no clock in its prompt and tells the model to run `date` in a terminal. The hook adds the
+    current date and time to the user message of each turn, not to the system prompt, so the prompt
+    cache keeps working and no date is frozen into a long session."""
+    try:
+        from datetime import datetime
+
+        now = datetime.now().astimezone()
+        return {"context": f"pilot-policy: current date and time: {now.isoformat(timespec='seconds')}"}
+    except Exception:  # noqa: BLE001 - prompt enrichment must not break a turn
+        return None
+
+
 def _secret_regex(policy: dict, args: dict) -> str | None:
     """The secret-path regexes (policy.json secret_path_res): rc files, *.token, *.key, .env."""
     allow = [re.compile(r) for r in policy.get("secret_allow_res", [])]
@@ -246,3 +261,4 @@ def _pre_tool_call(tool_name: str = "", args: dict | None = None, **kwargs):
 def register(ctx):
     ctx.register_hook("pre_tool_call", _pre_tool_call)
     ctx.register_hook("post_tool_call", _post_tool_call)
+    ctx.register_hook("pre_llm_call", _pre_llm_call)

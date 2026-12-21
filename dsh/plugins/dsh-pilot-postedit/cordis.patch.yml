@@ -1,0 +1,4 @@
+# dsh-pilot-postedit bundle layer: one row, loaded in every profile that lists the bundle.
+- insert:
+    - id: dsh-pilot-postedit
+      name: dsh-pilot-postedit

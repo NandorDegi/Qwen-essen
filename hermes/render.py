@@ -106,7 +106,10 @@ def main(kit: Path, home: Path):
     ops_mcp = env("HERMES_OPS_MCP_URL", "").strip()
     turn_toolsets = toolsets + (["pilot-plant"] if alarms_on else [])
     plugins = ["pilot-policy"] + (["pilot-web"] if web else []) + (["pilot-alarms"] if alarms_on else [])
-    aux = {t: {"provider": "custom", "base_url": base_url, "api_key": api_key, "model": model}
+    # Mistral 5 Nano refuses the thinking-off effort ("none") that Hermes' quick auxiliary lanes send; Hermes
+    # would retry at "low" after one HTTP 400. Give them the operator's effort from the start.
+    aux_extra = {"reasoning_effort": env("HERMES_EFFORT")} if env("MODEL_FAMILY", "qwen4") == "nemochonk" else {}
+    aux = {t: {"provider": "custom", "base_url": base_url, "api_key": api_key, "model": model, **aux_extra}
            for t in ["vision", "compression", "approval", "review", "mcp", "title_generation", "triage_specifier",
                      "profile_describer", "goal_judge", "monitor"]}
     config = {

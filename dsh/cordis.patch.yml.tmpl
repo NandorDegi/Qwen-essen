@@ -19,12 +19,12 @@
           backoff: {initialDelayMs: 2000, maxDelayMs: 60000, jitterRatio: 0.1}
         models:
           - id: @SERVED_NAME@
-            name: Qwen4-35B-A3B (FP8, on this Spark)
+            name: @MODEL_LABEL@
             contextWindow: @MAX_MODEL_LEN@
             maxTokens: @MAX_OUTPUT@
             input: [text, image]
-            # Qwen4 knows low, high and xhigh; phase 30's encoder patch maps minimal, medium and max onto them.
-            reasoningEfforts: {minimal: minimal, low: low, medium: medium, high: high, max: max}
+            # dsh effort -> the effort the server gets (DSH_EFFORTS, set per MODEL_FAMILY in phases/lib.sh).
+            reasoningEfforts: @DSH_EFFORTS@
             compat:
               maxTokensField: max_tokens
               supportsDeveloperRole: false
@@ -43,6 +43,16 @@
     personaPrefix: >-
       You are a coding agent on an NVIDIA DGX Spark, powered by the {{model}} model, which runs on
       this machine. Read and follow AGENTS.md before your first tool call.
+
+# rde-agent-kit 2026-12-20, for every profile (the web presets set the same in dsh/render.py):
+# read before edit (dsh-base ships the guard off), and at most 5 turns in a row opened by finished
+# background jobs.
+- id: fs-observation-policy
+  disabled: false
+
+- id: tool-jobs
+  config:
+    maxConsecutiveWakes: 5
 
 # One level of subagents; the server runs @MAX_SEQS@ sequences at a time, so at most @MAX_SEQS@ children.
 - id: subagent

@@ -1,7 +1,8 @@
 # Pilot kit: deploy a local coding agent on the DGX Spark
 
 You are Claude Code on the operator's PC. You have ssh access to the pilot DGX Spark (GB10). Your
-job is to make that Spark run **opencode with a local Qwen4-35B-A3B model**, fully kitted
+job is to make that Spark run **opencode with a local Mistral 5 Nano model** (or Qwen4-35B-A3B with
+`MODEL_FAMILY=qwen4`), fully kitted
 (subagents, language servers, a browser, self-hosted web search), and to prove it works. dsh, a
 second harness on the same model, is optional (phase 55), and so is the headless Hermes operator
 that watches the Spark around the clock (phase 58). This kit (the directory this file is in) contains everything; you run it on the
@@ -12,6 +13,9 @@ printed only `OK` lines (a `WARN` needs a decision; a `FAIL` stops you).
 - Ask the operator for the Spark's ssh name if `SPARK` below is not set. Test it: `ssh $SPARK true`.
 - `config.env` must exist (copy `config.env.example`). If `MODEL_REPO`, `MODEL_REVISION` or
   `VLLM_IMAGE` still hold a `<placeholder>`, ask the operator for the values.
+- Mistral 5 Nano's licence allows internal, temporary testing and evaluation in an organisation with more
+  than 1 billion USD revenue; anything else needs a commercial agreement with Mistral. Tell the operator
+  this once, before phase 10, and do not offer the model to people outside the organisation.
 - Everything installs in the Spark user's home and in Docker. Do not use sudo unless a phase
   says one sudo step is needed; then show the operator the exact command and let them run it.
 - Never print, log or copy the API key (`~/.config/pilot/api_key` on the Spark), the SearXNG
@@ -36,10 +40,11 @@ ssh $SPARK 'cd ~/pilot-kit && phases/00-preflight.sh'
 | Phase | What | Run as | Time |
 |---|---|---|---|
 | 00-preflight | checks GPU, memory, disk, Docker, network; changes nothing | foreground | 1 min |
-| 10-model | downloads the 57 GiB checkpoint (resumable) and verifies every file size | detached | 30-90 min |
-| 20-image | pulls the pinned vLLM image (~27 GB) | detached, in parallel with 10 | 15-60 min |
+| 10-model | downloads the checkpoint (63 GB for Mistral 5 Nano; resumable) and verifies every file size | detached | 30-90 min |
+| 20-image | pulls the pinned vLLM image (~27 GB), or loads `VLLM_IMAGE_TAR` and checks its image ID | detached, in parallel with 10 | 15-60 min |
 | 30-serve | starts the model server, waits for health, tests chat, decode speed, an image and a tool call | detached | 3-10 min first time |
 | 40-toolchains | Node, TypeScript LSP, Python (uv, pyright), Go + gopls, Rust + rust-analyzer, opencode, Playwright MCP + Chromium | detached, in parallel with 10 | 10-20 min |
+| 42-shell | optional: the lab's Spark shell (starship, eza, fzf, fastfetch, btop; zsh and bash settings); needs GitHub | foreground | 1-2 min |
 | 45-search | SearXNG + mcp-searxng (Docker, 127.0.0.1:8888 and :8889); search health, MCP handshake, engine table | detached, in parallel with 10 | 2-5 min |
 | 50-opencode | installs the opencode config: provider, 6-7 agents, commands, Playwright and search MCP, KB rules | foreground | seconds |
 | 55-dsh | optional: dsh with the same model, roles, skills, MCP servers; web UI unit on 127.0.0.1:3080; headless check | foreground | 2-5 min |
@@ -59,29 +64,43 @@ needs 30, 40, 45 and 50. Run phase 55 only if the operator wants dsh, and phase 
 the 24/7 operator (`HERMES_ENABLED=1`); opencode stays the default.
 
 ## Before phase 30
-- Stop every other GPU or memory-heavy process on the Spark (`nvidia-smi`, `free -g`). vLLM needs
-  about 93 GiB of the 121: the FP8 weights (the n-gram table stays in the checkpoint files), a fixed
-  48 GiB FP8 K/V pool (`KV_BYTES`, about 4.2M tokens for 16 sessions) and the runtime. Measured on a
-  GB10 (2026-12-04): load in about 2.5 minutes, 15 GiB of the host available while serving. Keep
-  `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`: without it the load fragments the allocator.
+- Stop every other GPU or memory-heavy process on the Spark (`nvidia-smi`, `free -g`).
+  - **Mistral 5 Nano** (`MODEL_FAMILY=nemochonk`): the publisher's DGX Spark recipe, `GPU_MEM=0.65`,
+    262,144-token window. Peak about 92 GiB; the K/V pool holds about 2.2M tokens. Long prefills grow
+    torch's cache by up to 15 GiB.
+  - **Qwen4** (`MODEL_FAMILY=qwen4`): about 93 GiB, with a fixed 48 GiB FP8 K/V pool (`KV_BYTES`).
+  Keep `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`: without it the load fragments the allocator.
+- Mistral 5 Nano needs the vLLM nightly in `VLLM_IMAGE` until vLLM 0.37.0. Docker Hub deletes nightly
+  tags after about two weeks. If phase 20 cannot pull it, ask the operator for the saved copy (made with
+  `phases/20-image.sh save FILE`) and set `VLLM_IMAGE_TAR` to its path on the Spark.
+- The publisher checked Mistral 5 Nano with driver R620. On R580 (DGX OS), phase 30 adds
+  `--moe-backend humming --mm-encoder-attn-backend TORCH_SDPA` and logs it. Never install another
+  NVIDIA driver on the Spark.
 - `phases/memguard.sh` stops the container if MemAvailable falls below `GUARD_GIB` (4), so the model
   and not the desktop is what goes. Its log is `~/.config/pilot/memguard.log`. If it fires, lower
-  `KV_BYTES` (for example `32G`), rsync again, and rerun phase 30. While the model loads,
+  `GPU_MEM` (Mistral 5 Nano, for example `0.60`) or `KV_BYTES` (Qwen4, for example `32G`), rsync again,
+  and rerun phase 30. While the model loads,
   `phases/dropcache.py` drops the page cache of the checkpoint files (the cache and the GPU share one RAM).
-- Phase 30 mounts a patched copy of the model's `encoding_qwen4.py` (in `~/.config/pilot`): Qwen4
-  knows the efforts xhigh, high, low and off, and refuses medium, max, minimal and none with HTTP 400;
-  the copy maps them. The checkpoint itself stays as downloaded.
-- The image is upstream vLLM's Qwen4 build (not a release yet); it is CUDA 13.2 and runs on the GB10's
-  CUDA 13.0 driver through minor-version compatibility. The container restarts by itself after a
-  reboot (`--restart unless-stopped`).
+- Qwen4 only: phase 30 mounts a patched copy of the model's `encoding_qwen4.py` (in `~/.config/pilot`):
+  Qwen4 knows the efforts xhigh, high, low and off, and refuses medium, max, minimal and none with HTTP
+  400; the copy maps them. The checkpoint itself stays as downloaded.
+- Mistral 5 Nano accepts only the efforts low, high (its default) and max; thinking cannot be turned
+  off. The kit maps the harnesses' efforts onto these (`DSH_EFFORTS`, `QUICK_EFFORT` in `phases/lib.sh`).
+- Both images are CUDA 13.2 and run on the GB10's CUDA 13.0 driver through minor-version
+  compatibility. The container restarts by itself after a reboot (`--restart unless-stopped`).
 
 ## Known problems and their fixes
 | Symptom | Cause | Fix |
 |---|---|---|
 | download stops growing, no error | the hub's xet backend stalls | the kit sets `HF_HUB_DISABLE_XET=1`; kill the phase by pid, run it again (it resumes) |
 | `401` from the model | the client has no key | opencode reads `PILOT_LLM_KEY` from `~/.config/pilot/env.sh`; open a new shell |
-| tool call arrives as text | wrong parser | the server must run `--tool-call-parser qwen4 --reasoning-parser qwen4` (it does in phase 30) |
-| `400` "unsupported reasoning effort" | the encoder patch is not mounted, or the Rust frontend runs | rerun phase 30 (it patches `encoding_qwen4.py` and sets `VLLM_USE_RUST_FRONTEND=0`) |
+| tool call arrives as text | wrong parser, or the wrong `MODEL_FAMILY` | phase 30 sets the parsers per family (`mistral` or `qwen4`); check `MODEL_FAMILY` and rerun it |
+| `400` "unsupported reasoning effort" (Qwen4) | the encoder patch is not mounted, or the Rust frontend runs | rerun phase 30 (it patches `encoding_qwen4.py` and sets `VLLM_USE_RUST_FRONTEND=0`) |
+| `400` on the reasoning effort (Mistral 5 Nano) | a client sent an effort other than low, high or max (for example `none` or `medium`) | rerun phases 50, 55 and 58 with `MODEL_FAMILY=nemochonk`; the kit maps the efforts |
+| `400` on `chat_template_kwargs` (Mistral 5 Nano) | the Mistral tokenizer path refuses that field (vLLM issue #75417) | no kit client sends it; remove it from a custom client |
+| container exits: "the provided PTX was compiled with an unsupported toolchain" | driver older than R595 without the R580 flags | phase 30 adds them when `nvidia-smi` reports R580; run phase 30 from a shell where `nvidia-smi` works |
+| phase 20: "manifest unknown" for the vLLM nightly | Docker Hub deleted the nightly tag | `VLLM_IMAGE_TAR` = the saved copy from the operator, rerun phase 20 |
+| phase 42: `WARN ... download failed` | GitHub not reachable from the Spark | the shell works without that tool; rerun phase 42 when GitHub answers |
 | opencode answers, but agents do not run tools | the model id in opencode.json does not match `--served-model-name` | rerun phase 50 |
 | Chromium fails to start in browser-qa | missing system libraries | phase 40 prints one `sudo npx playwright install-deps chromium` line for the operator |
 | container exits at load | out of memory, or memguard fired | read `~/.config/pilot/memguard.log`; stop other processes; lower `KV_BYTES` |
